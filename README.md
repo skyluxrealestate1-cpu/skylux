@@ -1,4 +1,4 @@
-# START UP — Enterprise Bilingual CRM Platform
+# skylux — Enterprise Bilingual CRM Platform
 > **Standalone Extraction Version (crm-demo)**  
 > High-Availability Bilingual (Arabic / English) Customer Relationship Management, Omnichannel Intake, Business Intelligence, and Disaster Recovery Platform.
 
