@@ -1,0 +1,327 @@
+// ============================================================
+// Core Database Backup & Disaster Recovery Engine
+// ============================================================
+import fs from "fs/promises";
+import fsSync from "fs";
+import path from "path";
+import crypto from "crypto";
+import { db } from "@/db";
+import {
+  businessRequests,
+  leadNotes,
+  activityLogs,
+  notifications,
+  offices,
+  siteSettings,
+  user,
+  account,
+  verification,
+} from "@/db/schema";
+import { sql } from "drizzle-orm";
+import { createBackupRecord, markBackupRestored } from "@/db/queries/backups";
+import { logActivity } from "@/db/queries/activity";
+import { dispatchNotification } from "@/db/queries/notifications";
+
+export interface BackupSnapshotData {
+  version: string;
+  app: string;
+  timestamp: string;
+  backupType: "AUTOMATED_DAILY" | "MANUAL_SUPERADMIN" | "PRE_RESTORE_SAFETY";
+  tablesIncluded: string[];
+  recordCounts: Record<string, number>;
+  checksum?: string;
+  data: {
+    business_requests: Array<Record<string, unknown>>;
+    lead_notes: Array<Record<string, unknown>>;
+    activity_logs: Array<Record<string, unknown>>;
+    notifications: Array<Record<string, unknown>>;
+    offices: Array<Record<string, unknown>>;
+    site_settings: Array<Record<string, unknown>>;
+    user: Array<Record<string, unknown>>;
+    account: Array<Record<string, unknown>>;
+    verification: Array<Record<string, unknown>>;
+  };
+}
+
+const BACKUP_DIR = path.join(process.cwd(), ".backups");
+
+/**
+ * Ensure backup directory exists
+ */
+async function ensureBackupDir(): Promise<string> {
+  if (!fsSync.existsSync(BACKUP_DIR)) {
+    await fs.mkdir(BACKUP_DIR, { recursive: true });
+  }
+  return BACKUP_DIR;
+}
+
+/**
+ * Generate a complete snapshot of all CRM tables
+ */
+export async function executeDatabaseBackup(options: {
+  backupType: "AUTOMATED_DAILY" | "MANUAL_SUPERADMIN" | "PRE_RESTORE_SAFETY";
+  createdByUserId?: string;
+  adminName?: string;
+}) {
+  const dir = await ensureBackupDir();
+  const timestampStr = new Date().toISOString().replace(/[:.]/g, "-");
+  const filename = `crm_backup_${options.backupType.toLowerCase()}_${timestampStr}.json`;
+  const filePath = path.join(dir, filename);
+
+  // 1. Fetch data from all core CRM tables
+  const [
+    allLeads,
+    allNotes,
+    allLogs,
+    allNotifications,
+    allOffices,
+    allSettings,
+    allUsers,
+    allAccounts,
+    allVerifications,
+  ] = await Promise.all([
+    db.select().from(businessRequests),
+    db.select().from(leadNotes),
+    db.select().from(activityLogs),
+    db.select().from(notifications),
+    db.select().from(offices),
+    db.select().from(siteSettings),
+    db.select().from(user),
+    db.select().from(account),
+    db.select().from(verification),
+  ]);
+
+  const recordCounts: Record<string, number> = {
+    business_requests: allLeads.length,
+    lead_notes: allNotes.length,
+    activity_logs: allLogs.length,
+    notifications: allNotifications.length,
+    offices: allOffices.length,
+    site_settings: allSettings.length,
+    user: allUsers.length,
+    account: allAccounts.length,
+    verification: allVerifications.length,
+  };
+
+  const tablesIncluded = Object.keys(recordCounts);
+
+  const snapshot: BackupSnapshotData = {
+    version: "1.0",
+    app: "startup-bilingual-crm",
+    timestamp: new Date().toISOString(),
+    backupType: options.backupType,
+    tablesIncluded,
+    recordCounts,
+    data: {
+      business_requests: allLeads as any,
+      lead_notes: allNotes as any,
+      activity_logs: allLogs as any,
+      notifications: allNotifications as any,
+      offices: allOffices as any,
+      site_settings: allSettings as any,
+      user: allUsers as any,
+      account: allAccounts as any,
+      verification: allVerifications as any,
+    },
+  };
+
+  const jsonContent = JSON.stringify(snapshot, null, 2);
+  const fileSizeBytes = Buffer.byteLength(jsonContent, "utf8");
+  const checksum = crypto.createHash("sha256").update(jsonContent).digest("hex");
+
+  snapshot.checksum = checksum;
+
+  // 2. Write file to disk
+  await fs.writeFile(filePath, JSON.stringify(snapshot, null, 2), "utf8");
+
+  // 3. Store record in database_backups
+  const backupRecord = await createBackupRecord({
+    filename,
+    storagePath: filePath,
+    fileSizeBytes,
+    backupType: options.backupType,
+    status: "COMPLETED",
+    tablesIncluded,
+    recordCounts,
+    checksum,
+    createdBy: options.createdByUserId || null,
+  });
+
+  // 4. Log in Super Admin audit trail
+  if (options.createdByUserId) {
+    await logActivity({
+      adminId: options.createdByUserId,
+      action: "database.backup_created",
+      metadata: {
+        backupId: backupRecord.id,
+        filename,
+        backupType: options.backupType,
+        recordCounts,
+        fileSizeBytes,
+        checksum: checksum.slice(0, 12),
+      },
+    });
+  }
+
+  // 5. If manual or automated, dispatch notification strictly to Dev Admin (hidden from Super Admins)
+  if (options.backupType !== "PRE_RESTORE_SAFETY") {
+    const totalRecords = Object.values(recordCounts).reduce((a, b) => a + b, 0);
+    await dispatchNotification({
+      type: "STATUS_CHANGED",
+      actorId: options.createdByUserId || null,
+      targetUserIds: [],
+      titleEn: options.backupType === "AUTOMATED_DAILY" ? "Automated Daily Backup Complete" : "Manual Backup Snapshot Created",
+      titleAr: options.backupType === "AUTOMATED_DAILY" ? "اكتمل النسخ الاحتياطي اليومي التلقائي" : "تم إنشاء نقطة استعادة يدوية",
+      messageEn: `${options.adminName || "System"} generated a backup snapshot with ${totalRecords} total records (${recordCounts.business_requests} leads, ${recordCounts.lead_notes} notes).`,
+      messageAr: `تم إنشاء نسخة احتياطية تتضمن ${totalRecords} سجلاً إجمالياً (${recordCounts.business_requests} عميلاً، و ${recordCounts.lead_notes} ملاحظة).`,
+      link: "/admin/settings?tab=backups",
+      includeSuperAdmins: false,
+      includeDevAdmin: true,
+    });
+  }
+
+  return {
+    success: true,
+    backup: backupRecord,
+    recordCounts,
+    checksum,
+    filePath,
+  };
+}
+
+/**
+ * Restore database from a snapshot with complete atomicity
+ */
+export async function executeDatabaseRestore(options: {
+  snapshotData: BackupSnapshotData;
+  backupId?: number;
+  restoredByUserId: string;
+  adminName?: string;
+}) {
+  const { snapshotData, backupId, restoredByUserId, adminName } = options;
+
+  if (!snapshotData.data || !snapshotData.recordCounts) {
+    throw new Error("Invalid backup snapshot format: missing table data.");
+  }
+
+  // 1. Create safety snapshot of CURRENT state before wiping/restoring
+  console.log("[executeDatabaseRestore] Taking pre-restore safety snapshot...");
+  const safetyBackup = await executeDatabaseBackup({
+    backupType: "PRE_RESTORE_SAFETY",
+    createdByUserId: restoredByUserId,
+    adminName: "Safety Rollback Service",
+  });
+  console.log("[executeDatabaseRestore] Safety snapshot saved:", safetyBackup.backup.filename);
+
+  // 2. Execute restoration inside an atomic database transaction
+  await db.transaction(async (tx) => {
+    // Delete in reverse foreign key order
+    console.log("[executeDatabaseRestore] Clearing existing operational tables...");
+    await tx.delete(leadNotes);
+    await tx.delete(notifications);
+    await tx.delete(activityLogs);
+    await tx.delete(businessRequests);
+    await tx.delete(offices);
+    await tx.delete(siteSettings);
+
+    // If snapshot contains offices
+    if (snapshotData.data.offices && snapshotData.data.offices.length > 0) {
+      console.log(`[executeDatabaseRestore] Restoring ${snapshotData.data.offices.length} offices...`);
+      await tx.insert(offices).values(snapshotData.data.offices as any);
+    }
+
+    // If snapshot contains site settings
+    if (snapshotData.data.site_settings && snapshotData.data.site_settings.length > 0) {
+      console.log(`[executeDatabaseRestore] Restoring ${snapshotData.data.site_settings.length} site settings...`);
+      await tx.insert(siteSettings).values(snapshotData.data.site_settings as any);
+    }
+
+    // If snapshot contains business requests (leads)
+    if (snapshotData.data.business_requests && snapshotData.data.business_requests.length > 0) {
+      console.log(`[executeDatabaseRestore] Restoring ${snapshotData.data.business_requests.length} leads...`);
+      // Insert in chunks of 100 to avoid query size limits
+      const chunkSize = 100;
+      for (let i = 0; i < snapshotData.data.business_requests.length; i += chunkSize) {
+        const chunk = snapshotData.data.business_requests.slice(i, i + chunkSize);
+        await tx.insert(businessRequests).values(chunk as any);
+      }
+    }
+
+    // If snapshot contains lead notes
+    if (snapshotData.data.lead_notes && snapshotData.data.lead_notes.length > 0) {
+      console.log(`[executeDatabaseRestore] Restoring ${snapshotData.data.lead_notes.length} lead notes...`);
+      const chunkSize = 100;
+      for (let i = 0; i < snapshotData.data.lead_notes.length; i += chunkSize) {
+        const chunk = snapshotData.data.lead_notes.slice(i, i + chunkSize);
+        await tx.insert(leadNotes).values(chunk as any);
+      }
+    }
+
+    // If snapshot contains notifications
+    if (snapshotData.data.notifications && snapshotData.data.notifications.length > 0) {
+      console.log(`[executeDatabaseRestore] Restoring ${snapshotData.data.notifications.length} notifications...`);
+      const chunkSize = 100;
+      for (let i = 0; i < snapshotData.data.notifications.length; i += chunkSize) {
+        const chunk = snapshotData.data.notifications.slice(i, i + chunkSize);
+        await tx.insert(notifications).values(chunk as any);
+      }
+    }
+
+    // If snapshot contains activity logs
+    if (snapshotData.data.activity_logs && snapshotData.data.activity_logs.length > 0) {
+      console.log(`[executeDatabaseRestore] Restoring ${snapshotData.data.activity_logs.length} activity logs...`);
+      const chunkSize = 100;
+      for (let i = 0; i < snapshotData.data.activity_logs.length; i += chunkSize) {
+        const chunk = snapshotData.data.activity_logs.slice(i, i + chunkSize);
+        await tx.insert(activityLogs).values(chunk as any);
+      }
+    }
+
+    // Reset all PostgreSQL serial sequences to the maximum existing ID
+    console.log("[executeDatabaseRestore] Resetting serial sequences...");
+    await tx.execute(sql`
+      SELECT setval(pg_get_serial_sequence('business_requests', 'id'), COALESCE((SELECT MAX(id) FROM business_requests), 1), true);
+      SELECT setval(pg_get_serial_sequence('lead_notes', 'id'), COALESCE((SELECT MAX(id) FROM lead_notes), 1), true);
+      SELECT setval(pg_get_serial_sequence('notifications', 'id'), COALESCE((SELECT MAX(id) FROM notifications), 1), true);
+      SELECT setval(pg_get_serial_sequence('offices', 'id'), COALESCE((SELECT MAX(id) FROM offices), 1), true);
+      SELECT setval(pg_get_serial_sequence('activity_logs', 'id'), COALESCE((SELECT MAX(id) FROM activity_logs), 1), true);
+    `);
+  });
+
+  // 3. Update backup status in database_backups if backupId provided
+  if (backupId) {
+    await markBackupRestored(backupId, restoredByUserId);
+  }
+
+  // 4. Log critical audit record
+  await logActivity({
+    adminId: restoredByUserId,
+    action: "database.restore_executed",
+    metadata: {
+      backupId: backupId || null,
+      snapshotTimestamp: snapshotData.timestamp,
+      recordCounts: snapshotData.recordCounts,
+      safetyRollbackId: safetyBackup.backup.id,
+    },
+  });
+
+  // 5. Dispatch emergency alert strictly to Dev Admin (hidden from Super Admins)
+  await dispatchNotification({
+    type: "STATUS_CHANGED",
+    actorId: restoredByUserId,
+    targetUserIds: [],
+    titleEn: "CRITICAL: Database Restored from Snapshot",
+    titleAr: "تنبيه هام: تم استعادة قاعدة البيانات من نقطة استعادة",
+    messageEn: `Dev Admin ${adminName || "User"} restored the database to snapshot from ${new Date(snapshotData.timestamp).toLocaleString("en-US")}. A safety rollback snapshot was preserved (ID: #${safetyBackup.backup.id}).`,
+    messageAr: `قام المطور ${adminName || "المستخدم"} باستعادة قاعدة البيانات إلى النسخة المحفوظة بتاريخ ${new Date(snapshotData.timestamp).toLocaleString("ar-EG")}. تم حفظ نسخة تراجع أمان بالمعرف (ID: #${safetyBackup.backup.id}).`,
+    link: "/admin/settings?tab=backups",
+    includeSuperAdmins: false,
+    includeDevAdmin: true,
+  });
+
+  return {
+    success: true,
+    safetyRollbackId: safetyBackup.backup.id,
+    restoredCounts: snapshotData.recordCounts,
+  };
+}

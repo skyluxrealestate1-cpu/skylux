@@ -1,0 +1,41 @@
+# Full LLM Index: START UP Business Services Platform (Egypt)
+
+## Mission
+START UP empowers entrepreneurs, emerging startups, and small-to-medium enterprises in Egypt by providing end-to-end legal establishment, tax compliance under Law 6 of 2025, commercial registry addresses, modern workspaces, and corporate branding.
+
+## Domain & Verification
+- Canonical Domain: https://www.startup-base.co
+- Verified with Cloudflare DNS & SSL.
+- Primary Territory: Cairo & Greater Egypt.
+- Headquarters: 22 El Tayaran Street, Nasr City, Cairo, Egypt.
+- Direct Contact: +201006260225 | info@startup.coworking.space
+
+## Detailed Service Index & FAQs
+
+### Law 6 of 2025 Tax Facilities (تيسيرات ضريبة قانون 6)
+- **Eligibility**: Any Egyptian business or startup with annual turnover up to 20,000,000 EGP.
+- **Tax Rate**: Flat 0.4% - 1.5% calculated purely on gross turnover, eliminating bookkeeping disputes.
+- **Audit Exemption**: 5 consecutive years of immunity from field inspections by the Egyptian Tax Authority (ETA).
+- **Other Exemptions**: 100% exemption from capital gains tax, stamp duty, dividend distribution taxes, and notarization fees.
+- **URL**: https://www.startup-base.co/services/tax-registration
+
+### Company Establishment (تأسيس الشركات)
+- **Legal Formats**: Sole Proprietorship (منشأة فردية), One-Person Company (شركة الشخص الواحد), Limited Liability Company (شركة ذات مسؤولية محدودة - ش.ذ.م.م), Joint Stock Company (شركة مساهمة).
+- **Agencies Handled**: GAFI (General Authority for Investment and Free Zones), Egyptian Chamber of Commerce, Commercial Registry Authority, and Notary Public.
+- **Timeline**: Standard incorporation completed within 3 to 7 business days.
+- **URL**: https://www.startup-base.co/services/company-establishment
+
+### Commercial Registration & Tax Card (السجل التجاري والبطاقة الضريبية)
+- Issuance of statutory commercial registry extracts.
+- Acquisition of electronic tax cards and electronic invoice registration.
+- URL: https://www.startup-base.co/services/commercial-registration
+
+### Workspaces & Coworking Space (مساحات عمل مشتركة بمدينة نصر)
+- Address: 22 El Tayaran Street, Nasr City, Cairo.
+- Amenities: Dedicated desks, flexible hot desks, fiber-optic internet, soundproof meeting rooms, reception staff, mail management, and business lounge.
+- URL: https://www.startup-base.co/locations
+
+### Digital Identity & Creative Branding (الهوية التجارية والتسويق)
+- Comprehensive brand style manuals, vector logo suites, social media visual systems, and corporate stationary kits.
+- High-converting bilingual Next.js web application design and development.
+- URL: https://www.startup-base.co/services/brand-identity
