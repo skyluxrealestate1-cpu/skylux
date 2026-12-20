@@ -191,11 +191,13 @@ export default function LeadsListClient({
     const date = typeof d === "string" ? new Date(d) : d;
     return {
       day: date.toLocaleDateString(isArabic ? "ar-EG" : "en-GB", {
+        timeZone: "Africa/Cairo",
         day: "2-digit",
         month: "short",
         year: "numeric",
       }),
       time: date.toLocaleTimeString(isArabic ? "ar-EG" : "en-GB", {
+        timeZone: "Africa/Cairo",
         hour: "2-digit",
         minute: "2-digit",
       }),
