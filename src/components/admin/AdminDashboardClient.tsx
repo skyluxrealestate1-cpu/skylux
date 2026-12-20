@@ -132,7 +132,7 @@ export default function AdminDashboardClient({
           {/* 1 Today ▾ */}
           <select
             value={period}
-            onChange={(e) => router.push(`/admin/overview?period=${e.target.value}`)}
+            onChange={(e) => router.push(`/admin/team-overview?period=${e.target.value}`)}
             className="px-4 py-2.5 rounded-xl bg-surface border border-line text-xs font-bold text-ink cursor-pointer shadow-sm focus:outline-none focus:border-[#D4AF37]"
           >
             {periodOptions.map((opt) => (

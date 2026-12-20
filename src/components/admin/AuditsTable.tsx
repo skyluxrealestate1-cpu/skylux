@@ -160,7 +160,7 @@ export default function AuditsTable({
             <div className="flex items-center gap-2">
               {page > 1 && (
                 <Link
-                  href={`/admin/audits?page=${page - 1}${currentSearch ? `&search=${currentSearch}` : ""}${currentAction ? `&action=${currentAction}` : ""}${currentAdminId ? `&adminId=${currentAdminId}` : ""}`}
+                  href={`/admin/audit-trail?page=${page - 1}${currentSearch ? `&search=${currentSearch}` : ""}${currentAction ? `&action=${currentAction}` : ""}${currentAdminId ? `&adminId=${currentAdminId}` : ""}`}
                   className="p-2 rounded-lg bg-chip hover:bg-chip-hover text-ink border border-line transition-colors"
                 >
                   <ChevronLeft size={14} className="rtl:rotate-180" />
@@ -168,7 +168,7 @@ export default function AuditsTable({
               )}
               {page < totalPages && (
                 <Link
-                  href={`/admin/audits?page=${page + 1}${currentSearch ? `&search=${currentSearch}` : ""}${currentAction ? `&action=${currentAction}` : ""}${currentAdminId ? `&adminId=${currentAdminId}` : ""}`}
+                  href={`/admin/audit-trail?page=${page + 1}${currentSearch ? `&search=${currentSearch}` : ""}${currentAction ? `&action=${currentAction}` : ""}${currentAdminId ? `&adminId=${currentAdminId}` : ""}`}
                   className="p-2 rounded-lg bg-chip hover:bg-chip-hover text-ink border border-line transition-colors"
                 >
                   <ChevronRight size={14} className="rtl:rotate-180" />

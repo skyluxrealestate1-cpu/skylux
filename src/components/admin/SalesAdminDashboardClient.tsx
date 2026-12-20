@@ -90,14 +90,14 @@ export default function AdminDashboardClient({
           {isSuperAdmin && (
             <>
               <Link
-                href="/admin/hr"
+                href="/admin/hr-payroll"
                 className="inline-flex items-center gap-2 bg-chip hover:bg-chip-hover text-ink border border-line font-bold text-xs tracking-wider px-3.5 py-2.5 rounded-xl uppercase transition-all shadow-sm"
               >
                 <Briefcase size={14} className="text-emerald-600 dark:text-emerald-400" />
                 <span>{isArabic ? "الموارد البشرية" : "HR & Payroll"}</span>
               </Link>
               <Link
-                href="/admin/finance"
+                href="/admin/finance-installments"
                 className="inline-flex items-center gap-2 bg-chip hover:bg-chip-hover text-ink border border-line font-bold text-xs tracking-wider px-3.5 py-2.5 rounded-xl uppercase transition-all shadow-sm"
               >
                 <Landmark size={14} className="text-amber-600 dark:text-amber-400" />

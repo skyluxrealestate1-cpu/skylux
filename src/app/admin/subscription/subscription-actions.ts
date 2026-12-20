@@ -70,7 +70,7 @@ export async function saveSubscriptionSettingsAction(data: {
     });
 
     revalidatePath("/admin/subscription");
-    revalidatePath("/admin");
+    revalidatePath("/admin/dashboard");
     return { success: true };
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : "Failed to save subscription settings";
@@ -90,7 +90,7 @@ export async function triggerImmediateLockAction(): Promise<ActionResult> {
       lastModifiedBy: user.email,
     });
 
-    revalidatePath("/admin");
+    revalidatePath("/admin/dashboard");
     revalidatePath("/admin/subscription");
     return { success: true };
   } catch (err: unknown) {
@@ -112,7 +112,7 @@ export async function unlockSystemAction(clearSchedule: boolean = false): Promis
       lastModifiedBy: user.email,
     });
 
-    revalidatePath("/admin");
+    revalidatePath("/admin/dashboard");
     revalidatePath("/admin/subscription");
     return { success: true };
   } catch (err: unknown) {

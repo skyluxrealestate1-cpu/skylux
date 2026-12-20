@@ -26,7 +26,7 @@ const PROCESS_STEPS = [
 ];
 
 const SCREENS = [
-  { num: "1", title: "Dashboard", desc: "Today at a glance: new leads, calls due, visits booked, sources & agent board.", href: "/admin", icon: LayoutDashboard },
+  { num: "1", title: "Dashboard", desc: "Today at a glance: new leads, calls due, visits booked, sources & agent board.", href: "/admin/dashboard", icon: LayoutDashboard },
   { num: "2", title: "Leads & Buyer Profile", desc: "Every lead with owner & next step, Excel import, duplicate phone check & 8 buyer actions.", href: "/admin/leads", icon: Users },
   { num: "3", title: "Pipeline (9 Stages)", desc: "Drag-and-drop board from New lead to Commission collected, with red overdue alerts.", href: "/admin/pipeline", icon: Kanban },
   { num: "4", title: "Inventory & Unit Card", desc: "Developers › Projects › Units, Excel price lists, branded PDF sheet & plan calculator.", href: "/admin/inventory", icon: Building2 },
@@ -34,7 +34,7 @@ const SCREENS = [
   { num: "6", title: "Tasks & Visits Calendar", desc: "Today's calls and visits with late ones first, mandatory next-step completion & reschedule log.", href: "/admin/tasks", icon: CheckSquare },
   { num: "7", title: "Reports & Campaign ROI", desc: "Leads and cost per lead (EGP) by campaign, conversion funnel & logged Excel export.", href: "/admin/reports", icon: BarChart3 },
   { num: "8", title: "Manager Settings", desc: "Users & roles, round-robin lead sharing, stages & lost reasons, WhatsApp templates & rates.", href: "/admin/settings", icon: Settings },
-  { num: "+", title: "HR, Audit Trail & Backups", desc: "Broker payroll & attendance, immutable activity audit trail, and disaster recovery snapshots.", href: "/admin/hr", icon: Briefcase },
+  { num: "+", title: "HR, Audit Trail & Backups", desc: "Broker payroll & attendance, immutable activity audit trail, and disaster recovery snapshots.", href: "/admin/hr-payroll", icon: Briefcase },
 ];
 
 export default function SkyLuxLaunchpad() {
@@ -78,7 +78,7 @@ export default function SkyLuxLaunchpad() {
             </p>
             <div className="flex flex-wrap items-center gap-3 pt-2">
               <Link
-                href="/admin"
+                href="/admin/dashboard"
                 className="btn-lux-gold px-7 py-3.5 text-sm inline-flex items-center gap-2"
               >
                 <span>Open SkyLux Dashboard</span>
@@ -181,7 +181,7 @@ export default function SkyLuxLaunchpad() {
         </div>
 
         <div className="flex flex-wrap items-center justify-center gap-4 pt-4 text-xs text-muted">
-          <Link href="/admin/audits" className="inline-flex items-center gap-1.5 hover:text-ink">
+          <Link href="/admin/audit-trail" className="inline-flex items-center gap-1.5 hover:text-ink">
             <History size={13} />
             <span>Audit Trail</span>
           </Link>

@@ -48,7 +48,7 @@ export default function AdminSidebar({ userRole, permissions = [] }: AdminSideba
       <div>
         {/* SkyLux Brand Header */}
         <div className="h-16 px-6 border-b border-white/10 flex items-center justify-between">
-          <Link href="/admin" className="flex items-center gap-3 group">
+          <Link href="/admin/dashboard" className="flex items-center gap-3 group">
             <div className="w-9 h-9 rounded-full border border-[#D4AF37] bg-[#16223D] flex items-center justify-center shadow-[0_0_16px_rgba(212,175,55,0.22)]">
               <span className="font-serif-lux font-bold text-sm text-[#D4AF37] tracking-wider">
                 SL
@@ -185,10 +185,10 @@ export default function AdminSidebar({ userRole, permissions = [] }: AdminSideba
 
         <div className="flex items-center justify-between gap-2 pt-1">
           <Link
-            href="/"
+            href="/admin/dashboard"
             className="flex-1 flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-xl text-[11px] font-medium text-[#FCFBF7] hover:bg-[#22304F] bg-[#16223D] border border-[#D4AF37]/20 transition-colors"
           >
-            <span>{isAr ? "نظرة عامة" : "Overview"}</span>
+            <span>{isAr ? "لوحة التحكم" : "Dashboard"}</span>
             <ExternalLink size={11} className="text-[#D4AF37]" />
           </Link>
           <button

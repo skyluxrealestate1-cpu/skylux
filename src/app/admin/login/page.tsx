@@ -84,7 +84,7 @@ function LoginForm() {
 
   const router = useRouter();
   const searchParams = useSearchParams();
-  const callbackUrl = searchParams.get("callbackUrl") || "/admin";
+  const callbackUrl = searchParams.get("callbackUrl") || "/admin/dashboard";
   const urlError = searchParams.get("error");
   const { theme, setTheme } = useTheme();
   const { language, setLanguage } = useLanguage();

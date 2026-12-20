@@ -152,8 +152,8 @@ export async function createPropertyContractAction(input: {
       },
     });
 
-    revalidatePath("/admin/finance");
-    revalidatePath("/admin/hr");
+    revalidatePath("/admin/finance-installments");
+    revalidatePath("/admin/hr-payroll");
     return { success: true, data: contract };
   } catch (err: unknown) {
     return { success: false, error: err instanceof Error ? err.message : "Failed to create contract" };
@@ -209,7 +209,7 @@ export async function recordInstallmentPaymentAction(installmentId: number) {
       metadata: { installmentId, amount: inst.amount, contractNo: contract?.contractNo },
     });
 
-    revalidatePath("/admin/finance");
+    revalidatePath("/admin/finance-installments");
     return { success: true };
   } catch (err: unknown) {
     return { success: false, error: err instanceof Error ? err.message : "Failed to record payment" };
@@ -230,7 +230,7 @@ export async function updatePdcStatusAction(
       })
       .where(eq(financeInstallments.id, installmentId));
 
-    revalidatePath("/admin/finance");
+    revalidatePath("/admin/finance-installments");
     return { success: true };
   } catch (err: unknown) {
     return { success: false, error: err instanceof Error ? err.message : "Failed to update PDC status" };
@@ -251,8 +251,8 @@ export async function approveCommissionAction(commissionId: number) {
       metadata: { commissionId },
     });
 
-    revalidatePath("/admin/finance");
-    revalidatePath("/admin/hr");
+    revalidatePath("/admin/finance-installments");
+    revalidatePath("/admin/hr-payroll");
     return { success: true };
   } catch (err: unknown) {
     return { success: false, error: err instanceof Error ? err.message : "Failed to approve commission" };
@@ -293,7 +293,7 @@ export async function createLedgerTransactionAction(input: {
       metadata: { referenceNo: refNo, type: input.type, category: input.category, amount: input.amount },
     });
 
-    revalidatePath("/admin/finance");
+    revalidatePath("/admin/finance-installments");
     return { success: true };
   } catch (err: unknown) {
     return { success: false, error: err instanceof Error ? err.message : "Failed to post ledger entry" };

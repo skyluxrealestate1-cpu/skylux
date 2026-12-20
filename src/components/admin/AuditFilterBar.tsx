@@ -49,7 +49,7 @@ export default function AuditFilterBar({
         params.delete("search");
       }
       params.set("page", "1");
-      router.push(`/admin/audits?${params.toString()}`);
+      router.push(`/admin/audit-trail?${params.toString()}`);
     }, 280);
 
     return () => clearTimeout(timer);
@@ -63,7 +63,7 @@ export default function AuditFilterBar({
       params.delete(key);
     }
     params.set("page", "1");
-    router.push(`/admin/audits?${params.toString()}`);
+    router.push(`/admin/audit-trail?${params.toString()}`);
   };
 
   const handleSearch = (e: React.FormEvent<HTMLFormElement>) => {
@@ -75,7 +75,7 @@ export default function AuditFilterBar({
       params.delete("search");
     }
     params.set("page", "1");
-    router.push(`/admin/audits?${params.toString()}`);
+    router.push(`/admin/audit-trail?${params.toString()}`);
   };
 
   const handleClearSearch = () => {
@@ -83,7 +83,7 @@ export default function AuditFilterBar({
     const params = new URLSearchParams(searchParams.toString());
     params.delete("search");
     params.set("page", "1");
-    router.push(`/admin/audits?${params.toString()}`);
+    router.push(`/admin/audit-trail?${params.toString()}`);
   };
 
   const hasActiveFilters = Boolean(searchTerm || currentAction || currentAdminId);
@@ -157,7 +157,7 @@ export default function AuditFilterBar({
         {hasActiveFilters && (
           <div className="col-span-2 sm:col-span-1 flex justify-center sm:justify-start">
             <Link
-              href="/admin/audits"
+              href="/admin/audit-trail"
               className="text-xs text-rose-400 hover:underline font-sans px-2 py-1 whitespace-nowrap"
             >
               {isArabic ? "إعادة ضبط الفلاتر" : "Reset Filters"}

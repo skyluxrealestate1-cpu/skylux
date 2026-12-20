@@ -34,7 +34,7 @@ import {
   deleteSectorAction,
   markUnitSoldAction,
   reopenUnitAvailableAction,
-} from "@/app/admin/offices/developer-actions";
+} from "@/app/admin/units/developer-actions";
 
 interface DevelopersInventoryClientProps {
   developers: ReDeveloperWithInventory[];

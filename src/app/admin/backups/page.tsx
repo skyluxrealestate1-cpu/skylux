@@ -12,7 +12,7 @@ export default async function AdminBackupsPage() {
 
   const isManager =
     session.user.role === "SUPER_ADMIN" || session.user.role === "DEV_ADMIN";
-  if (!isManager) redirect("/admin");
+  if (!isManager) redirect("/admin/dashboard");
 
   const backups = await getRecentBackups(50);
 

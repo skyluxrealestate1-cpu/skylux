@@ -71,7 +71,7 @@ export async function updateLeadStatusAction(
 
     revalidatePath(`/admin/leads/${leadId}`);
     revalidatePath("/admin/leads");
-    revalidatePath("/admin");
+    revalidatePath("/admin/dashboard");
     return { success: true };
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : "Failed to update status";
@@ -424,7 +424,7 @@ export async function deleteLeadAction(leadId: number): Promise<ActionResult> {
     });
 
     revalidatePath("/admin/leads");
-    revalidatePath("/admin");
+    revalidatePath("/admin/dashboard");
     return { success: true };
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : "Failed to delete lead";
@@ -487,7 +487,7 @@ export async function updateAdminUserAction(
       metadata: { targetAdminEmail: targetAdmin.email, changes: data },
     });
 
-    revalidatePath("/admin/admins");
+    revalidatePath("/admin/staff-permissions");
     return { success: true };
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : "Failed to update admin";
@@ -586,9 +586,9 @@ export async function deleteAdminUserAction(targetAdminId: string): Promise<Acti
       },
     });
 
-    revalidatePath("/admin/admins");
+    revalidatePath("/admin/staff-permissions");
     revalidatePath("/admin/leads");
-    revalidatePath("/admin");
+    revalidatePath("/admin/dashboard");
     return { success: true };
   } catch (err: unknown) {
     console.error("[deleteAdminUserAction] Error:", err);
@@ -774,7 +774,7 @@ export async function createAdminUserAction(data: {
       },
     });
 
-    revalidatePath("/admin/admins");
+    revalidatePath("/admin/staff-permissions");
     return { success: true };
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : "Failed to create admin";
@@ -874,7 +874,7 @@ export async function updateStaffPasswordAction(data: {
       },
     });
 
-    revalidatePath("/admin/admins");
+    revalidatePath("/admin/staff-permissions");
     return { success: true };
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : "Failed to update staff password";
@@ -1034,7 +1034,7 @@ export async function createLeadAction(data: {
     });
 
     revalidatePath("/admin/leads");
-    revalidatePath("/admin");
+    revalidatePath("/admin/dashboard");
 
     return { success: true, leadId: created.id, requestId };
   } catch (err: unknown) {

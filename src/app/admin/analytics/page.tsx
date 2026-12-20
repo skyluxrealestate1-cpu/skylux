@@ -17,7 +17,7 @@ export default async function AdminAnalyticsPage() {
 
   // Role Gate: Super Admin & Dev Admin exclusive telemetry
   if (session.user.role !== "SUPER_ADMIN" && session.user.role !== "DEV_ADMIN") {
-    redirect("/admin");
+    redirect("/admin/dashboard");
   }
 
   // Fetch full analytics telemetry (90 days window for flexible client filtering)

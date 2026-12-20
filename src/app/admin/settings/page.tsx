@@ -20,7 +20,7 @@ export default async function SettingsPage({ searchParams }: SettingsPageProps) 
 
   const isManager =
     session.user.role === "SUPER_ADMIN" || session.user.role === "DEV_ADMIN";
-  if (!isManager) redirect("/admin");
+  if (!isManager) redirect("/admin/dashboard");
 
   const [settings, admins, developers, campaigns, backups, resolved] = await Promise.all([
     getOrCreateSkyLuxSettings(),

@@ -16,7 +16,7 @@ import {
 } from "lucide-react";
 import { useLanguage } from "@/components/LanguageContext";
 import type { MyTodayAttendanceStatus } from "@/db/queries/hr";
-import { workerCheckInAction, workerCheckOutAction } from "@/app/admin/hr/hr-actions";
+import { workerCheckInAction, workerCheckOutAction } from "@/app/admin/hr-payroll/hr-actions";
 
 interface WorkerCheckInButtonProps {
   initialStatus?: MyTodayAttendanceStatus;

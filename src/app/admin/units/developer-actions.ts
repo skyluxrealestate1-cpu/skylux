@@ -68,7 +68,7 @@ export async function createDeveloperAction(input: {
       metadata: { developerId: created.id, nameEn: created.nameEn },
     });
 
-    revalidatePath("/admin/offices");
+    revalidatePath("/admin/units");
     return { success: true, data: created };
   } catch (err: unknown) {
     return { success: false, error: err instanceof Error ? err.message : "Failed to add developer" };
@@ -181,7 +181,7 @@ export async function createSectorWithUnitsAction(input: {
       },
     });
 
-    revalidatePath("/admin/offices");
+    revalidatePath("/admin/units");
     return { success: true, data: sector };
   } catch (err: unknown) {
     return { success: false, error: err instanceof Error ? err.message : "Failed to add sector" };
@@ -200,7 +200,7 @@ export async function updateSectorPaymentPlansAction(input: {
       .set({ paymentPlans: cleaned })
       .where(eq(reSectors.id, input.sectorId));
 
-    revalidatePath("/admin/offices");
+    revalidatePath("/admin/units");
     return { success: true, data: cleaned };
   } catch (err: unknown) {
     return {
@@ -320,7 +320,7 @@ export async function addUnitsToSectorAction(input: {
       },
     });
 
-    revalidatePath("/admin/offices");
+    revalidatePath("/admin/units");
     return { success: true, addedCount };
   } catch (err: unknown) {
     return {
@@ -335,7 +335,7 @@ export async function deleteSectorAction(sectorId: number) {
     await requireSuperAdmin();
     await db.delete(reUnits).where(eq(reUnits.sectorId, sectorId));
     await db.delete(reSectors).where(eq(reSectors.id, sectorId));
-    revalidatePath("/admin/offices");
+    revalidatePath("/admin/units");
     return { success: true };
   } catch (err: unknown) {
     return { success: false, error: err instanceof Error ? err.message : "Failed to delete sector" };
@@ -348,7 +348,7 @@ export async function deleteDeveloperAction(developerId: number) {
     await db.delete(reUnits).where(eq(reUnits.developerId, developerId));
     await db.delete(reSectors).where(eq(reSectors.developerId, developerId));
     await db.delete(reDevelopers).where(eq(reDevelopers.id, developerId));
-    revalidatePath("/admin/offices");
+    revalidatePath("/admin/units");
     return { success: true };
   } catch (err: unknown) {
     return { success: false, error: err instanceof Error ? err.message : "Failed to delete developer" };
@@ -402,7 +402,7 @@ export async function markUnitSoldAction(input: {
       },
     });
 
-    revalidatePath("/admin/offices");
+    revalidatePath("/admin/units");
     return { success: true };
   } catch (err: unknown) {
     return { success: false, error: err instanceof Error ? err.message : "Failed to mark unit as sold" };
@@ -434,7 +434,7 @@ export async function reopenUnitAvailableAction(unitId: number) {
       metadata: { unitId },
     });
 
-    revalidatePath("/admin/offices");
+    revalidatePath("/admin/units");
     return { success: true };
   } catch (err: unknown) {
     return { success: false, error: err instanceof Error ? err.message : "Failed to reopen unit" };

@@ -17,7 +17,7 @@ export default async function AdminFinancePage() {
 
   const isSuper = session.user.role === "SUPER_ADMIN" || session.user.role === "DEV_ADMIN";
   const canViewFinance = isSuper || hasPermission(session.user, "finance.view");
-  if (!canViewFinance) redirect("/admin");
+  if (!canViewFinance) redirect("/admin/dashboard");
 
   const data = await getFinanceDashboardData();
   return <FinanceDashboardClient data={data} />;

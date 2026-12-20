@@ -348,7 +348,7 @@ export default function SkyLuxSettingsClient({
                     Owner, sales manager and agent — each seeing only what they need.
                   </p>
                 </div>
-                <Link href="/admin/admins" className="btn-lux-gold px-4 py-2 text-xs">
+                <Link href="/admin/staff-permissions" className="btn-lux-gold px-4 py-2 text-xs">
                   Manage staff & permissions →
                 </Link>
               </div>

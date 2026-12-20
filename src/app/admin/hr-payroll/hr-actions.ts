@@ -134,7 +134,7 @@ export async function createEmployeeAction(input: {
       metadata: { employeeCode: code, fullName: created.fullName, department: created.department },
     });
 
-    revalidatePath("/admin/hr");
+    revalidatePath("/admin/hr-payroll");
     return { success: true, data: created };
   } catch (err: unknown) {
     return { success: false, error: err instanceof Error ? err.message : "Failed to create employee" };
@@ -149,7 +149,7 @@ export async function updateEmployeeStatusAction(employeeId: number, status: "AC
       .set({ status, updatedAt: new Date() })
       .where(eq(hrEmployees.id, employeeId));
 
-    revalidatePath("/admin/hr");
+    revalidatePath("/admin/hr-payroll");
     return { success: true };
   } catch (err: unknown) {
     return { success: false, error: err instanceof Error ? err.message : "Failed to update employee status" };
@@ -181,7 +181,7 @@ export async function logAttendanceAction(input: {
       notes: input.notes?.trim() || null,
     });
 
-    revalidatePath("/admin/hr");
+    revalidatePath("/admin/hr-payroll");
     return { success: true };
   } catch (err: unknown) {
     return { success: false, error: err instanceof Error ? err.message : "Failed to log attendance" };
@@ -246,8 +246,8 @@ export async function workerCheckInAction(input: {
       },
     });
 
-    revalidatePath("/admin");
-    revalidatePath("/admin/hr");
+    revalidatePath("/admin/dashboard");
+    revalidatePath("/admin/hr-payroll");
     return { success: true, data: inserted };
   } catch (err: unknown) {
     return { success: false, error: err instanceof Error ? err.message : "Failed to check in" };
@@ -312,8 +312,8 @@ export async function workerCheckOutAction(input?: {
       },
     });
 
-    revalidatePath("/admin");
-    revalidatePath("/admin/hr");
+    revalidatePath("/admin/dashboard");
+    revalidatePath("/admin/hr-payroll");
     return { success: true, hoursWorked };
   } catch (err: unknown) {
     return { success: false, error: err instanceof Error ? err.message : "Failed to check out" };
@@ -351,7 +351,7 @@ export async function markEmployeeAbsentAction(input: {
       notes: input.notes?.trim() || `Marked absent by ${session.user.name}`,
     });
 
-    revalidatePath("/admin/hr");
+    revalidatePath("/admin/hr-payroll");
     return { success: true };
   } catch (err: unknown) {
     return { success: false, error: err instanceof Error ? err.message : "Failed to mark employee absent" };
@@ -378,7 +378,7 @@ export async function createLeaveRequestAction(input: {
       status: "PENDING",
     });
 
-    revalidatePath("/admin/hr");
+    revalidatePath("/admin/hr-payroll");
     return { success: true };
   } catch (err: unknown) {
     return { success: false, error: err instanceof Error ? err.message : "Failed to submit leave request" };
@@ -393,7 +393,7 @@ export async function reviewLeaveRequestAction(leaveId: number, status: "APPROVE
       .set({ status, reviewedBy: session.user.name })
       .where(eq(hrLeaveRequests.id, leaveId));
 
-    revalidatePath("/admin/hr");
+    revalidatePath("/admin/hr-payroll");
     return { success: true };
   } catch (err: unknown) {
     return { success: false, error: err instanceof Error ? err.message : "Failed to review leave request" };
@@ -509,7 +509,7 @@ export async function generatePayrollRunAction(input: {
       },
     });
 
-    revalidatePath("/admin/hr");
+    revalidatePath("/admin/hr-payroll");
     return { success: true, data: run };
   } catch (err: unknown) {
     return {
@@ -584,8 +584,8 @@ export async function markPayrollRunPaidAction(payrollRunId: number) {
       },
     });
 
-    revalidatePath("/admin/hr");
-    revalidatePath("/admin/finance");
+    revalidatePath("/admin/hr-payroll");
+    revalidatePath("/admin/finance-installments");
     return { success: true };
   } catch (err: unknown) {
     return { success: false, error: err instanceof Error ? err.message : "Failed to disburse payroll" };

@@ -34,17 +34,17 @@ function normalizePhoneDigits(phone: string): string {
 }
 
 function revalidateAllCrmPaths(leadId?: number, unitId?: number) {
-  revalidatePath("/admin");
+  revalidatePath("/admin/dashboard");
   revalidatePath("/admin/leads");
   revalidatePath("/admin/pipeline");
   revalidatePath("/admin/inventory");
-  revalidatePath("/admin/offices");
+  revalidatePath("/admin/units");
   revalidatePath("/admin/deals");
-  revalidatePath("/admin/finance");
+  revalidatePath("/admin/finance-installments");
   revalidatePath("/admin/tasks");
   revalidatePath("/admin/reports");
   revalidatePath("/admin/settings");
-  revalidatePath("/admin/audits");
+  revalidatePath("/admin/audit-trail");
   if (leadId) revalidatePath(`/admin/leads/${leadId}`);
   if (unitId) revalidatePath(`/admin/inventory/${unitId}`);
 }
@@ -1513,7 +1513,7 @@ export async function logSkyLuxReportExportAction(filters: Record<string, string
       action: "report.exported_excel",
       metadata: { exportedBy: actor.email, filters },
     });
-    revalidatePath("/admin/audits");
+    revalidatePath("/admin/audit-trail");
     return { success: true };
   } catch (err) {
     return { success: false, error: err instanceof Error ? err.message : "Export logging failed" };

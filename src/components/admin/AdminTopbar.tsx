@@ -30,15 +30,15 @@ export default function AdminTopbar({
   const isAr = language === "ar";
 
   const getScreenLabel = () => {
-    if (pathname === "/admin") return isAr ? "لوحة التحكم" : "Dashboard";
-    if (pathname === "/admin/contacts") return isAr ? "استفسارات المشترين" : "Buyer Inquiries";
-    if (pathname === "/admin/notifications/audit") return isAr ? "سجل الإشعارات" : "Notification Audit";
-    if (pathname === "/admin/admins") return isAr ? "الموظفون والصلاحيات" : "Staff & Permissions";
+    if (pathname === "/admin/dashboard") return isAr ? "لوحة التحكم" : "Dashboard";
+    if (pathname === "/admin/buyer-inquiries") return isAr ? "استفسارات المشترين" : "Buyer Inquiries";
+    if (pathname === "/admin/notification-audit") return isAr ? "سجل الإشعارات" : "Notification Audit";
+    if (pathname === "/admin/staff-permissions") return isAr ? "الموظفون والصلاحيات" : "Staff & Permissions";
     if (pathname === "/admin/subscription") return isAr ? "إدارة الترخيص" : "Subscription";
     if (pathname === "/admin/analytics") return isAr ? "التحليلات" : "Analytics";
-    if (pathname === "/admin/offices") return isAr ? "المطورون والوحدات" : "Developers & Units";
-    if (pathname === "/admin/overview") return isAr ? "نظرة عامة على الفريق" : "Team overview";
-    if (pathname === "/admin/buyers") return isAr ? "مساحة المشترين" : "Buyer workspace";
+    if (pathname === "/admin/units") return isAr ? "المطورون والوحدات" : "Developers & Units";
+    if (pathname === "/admin/team-overview") return isAr ? "نظرة عامة على الفريق" : "Team overview";
+    if (pathname === "/admin/buyer-workspace") return isAr ? "مساحة المشترين" : "Buyer workspace";
     if (pathname.startsWith("/admin/leads/")) return isAr ? "ملف المشتري" : "Leads › Buyer profile";
     if (pathname.startsWith("/admin/leads")) return isAr ? "العملاء" : "Leads";
     if (pathname.startsWith("/admin/pipeline")) return isAr ? "مسار المبيعات · 9 مراحل" : "Pipeline · 9 stages";
@@ -49,9 +49,9 @@ export default function AdminTopbar({
     if (pathname.startsWith("/admin/tasks")) return isAr ? "المهام والمكالمات" : "Tasks";
     if (pathname.startsWith("/admin/reports"))
       return isAr ? "التقارير والحملات" : "Reports";
-    if (pathname.startsWith("/admin/hr")) return isAr ? "الموارد البشرية والرواتب" : "HR & Payroll";
-    if (pathname.startsWith("/admin/finance")) return isAr ? "دفتر الأستاذ والأقساط" : "Finance & PDC Ledger";
-    if (pathname.startsWith("/admin/audits")) return isAr ? "سجل التدقيق" : "Audit Trail";
+    if (pathname.startsWith("/admin/hr-payroll")) return isAr ? "الموارد البشرية والرواتب" : "HR & Payroll";
+    if (pathname.startsWith("/admin/finance-installments")) return isAr ? "دفتر الأستاذ والأقساط" : "Finance & Installments";
+    if (pathname.startsWith("/admin/audit-trail")) return isAr ? "سجل التدقيق" : "Audit Trail";
     if (pathname.startsWith("/admin/backups")) return isAr ? "النسخ الاحتياطي" : "Backups";
     if (pathname.startsWith("/admin/settings")) return isAr ? "الإعدادات" : "Settings";
     return "CRM";
@@ -77,7 +77,7 @@ export default function AdminTopbar({
     >
       {/* Left: Brand + Current Screen Title */}
       <div className="flex items-center gap-3 min-w-0 max-lg:hidden">
-        <Link href="/admin" className="md:hidden font-serif-lux font-bold text-lg text-[#D4AF37] shrink-0">
+        <Link href="/admin/dashboard" className="md:hidden font-serif-lux font-bold text-lg text-[#D4AF37] shrink-0">
           SkyLux CRM
         </Link>
         <span className="hidden md:inline font-serif-lux font-bold text-lg text-[#D4AF37]">

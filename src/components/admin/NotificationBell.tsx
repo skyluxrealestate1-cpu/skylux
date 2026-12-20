@@ -451,7 +451,7 @@ export default function NotificationBell({ isSuperAdmin = false }: NotificationB
                 type="button"
                 onClick={() => {
                   setIsOpen(false);
-                  router.push("/admin/notifications/audit");
+                  router.push("/admin/notification-audit");
                 }}
                 className="text-[11px] font-mono font-bold text-[#A0801F] dark:text-[#D4AF37] hover:underline flex items-center gap-1"
               >

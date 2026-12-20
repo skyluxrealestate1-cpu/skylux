@@ -17,7 +17,7 @@ export default async function AdminHrPage() {
 
   const isSuper = session.user.role === "SUPER_ADMIN" || session.user.role === "DEV_ADMIN";
   const canViewHr = isSuper || hasPermission(session.user, "hr.view");
-  if (!canViewHr) redirect("/admin");
+  if (!canViewHr) redirect("/admin/dashboard");
 
   const isManager = isSuper || hasPermission(session.user, "hr.manage");
 

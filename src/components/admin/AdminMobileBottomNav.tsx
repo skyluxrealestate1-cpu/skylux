@@ -72,7 +72,7 @@ export default function AdminMobileBottomNav({
               }`}
             >
               <Icon size={18} />
-              <span className="text-[10px] font-semibold mt-0.5">{tab.href === "/admin/offices" ? (isAr ? "الوحدات" : "Units") : isAr ? tab.labelAr : tab.labelEn}</span>
+              <span className="text-[10px] font-semibold mt-0.5">{tab.href === "/admin/units" ? (isAr ? "الوحدات" : "Units") : isAr ? tab.labelAr : tab.labelEn}</span>
             </Link>
           );
         })}

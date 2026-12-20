@@ -277,7 +277,7 @@ export default function DealsClient({ data, isManager }: DealsClientProps) {
 
         <div className="flex items-center gap-2.5">
           <Link
-            href="/admin/finance"
+            href="/admin/finance-installments"
             className="px-4 py-2.5 rounded-xl bg-surface hover:bg-chip border border-line text-xs font-bold text-ink inline-flex items-center gap-1.5 shadow-sm"
           >
             <Landmark size={14} className="text-[#D4AF37]" />

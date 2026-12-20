@@ -16,7 +16,7 @@ export default async function DevSubscriptionPage() {
 
   // Strict shadow guard: only DEV_ADMIN can enter this page
   if (!session || session.user.role !== "DEV_ADMIN") {
-    redirect("/admin");
+    redirect("/admin/dashboard");
   }
 
   const subscriptionConfig = await getSystemSubscription();

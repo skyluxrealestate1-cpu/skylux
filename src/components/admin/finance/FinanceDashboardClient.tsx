@@ -28,7 +28,7 @@ import {
   updatePdcStatusAction,
   approveCommissionAction,
   createLedgerTransactionAction,
-} from "@/app/admin/finance/finance-actions";
+} from "@/app/admin/finance-installments/finance-actions";
 
 const fmtEgp = (val: string | number) =>
   `${Number(val || 0).toLocaleString("en-US", { maximumFractionDigits: 0 })} EGP`;

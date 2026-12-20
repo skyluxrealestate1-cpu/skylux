@@ -33,7 +33,7 @@ import {
   reviewLeaveRequestAction,
   generatePayrollRunAction,
   markPayrollRunPaidAction,
-} from "@/app/admin/hr/hr-actions";
+} from "@/app/admin/hr-payroll/hr-actions";
 import PayslipModal from "@/components/admin/hr/PayslipModal";
 
 const fmtEgp = (val: string | number) =>

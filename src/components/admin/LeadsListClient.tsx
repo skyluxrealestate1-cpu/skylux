@@ -104,7 +104,7 @@ export default function LeadsListClient({
     Object.entries(merged).forEach(([k, v]) => {
       if (v) params.set(k, v);
     });
-    router.push(`/admin/buyers?${params.toString()}`);
+    router.push(`/admin/buyer-workspace?${params.toString()}`);
   };
 
   // 2 Import Excel sheet matched by mobile number (PDF Page 10)
@@ -410,7 +410,7 @@ export default function LeadsListClient({
             </select>
             <button
               type="button"
-              onClick={() => router.push("/admin/buyers")}
+              onClick={() => router.push("/admin/buyer-workspace")}
               className="px-3 py-2 rounded-xl bg-chip hover:bg-chip-hover text-xs font-semibold text-ink"
             >
               {isAr ? "مسح" : "Reset"}
