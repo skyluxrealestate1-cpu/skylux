@@ -330,7 +330,6 @@ export interface AdminTranslationDictionary {
   sat: string;
 
   // Sources
-  source6Step: string;
   sourceContact: string;
 
   // Lead Detail View
@@ -730,8 +729,7 @@ export const translations: Record<Language, TranslationDictionary> = {
       fri: "Fri",
       sat: "Sat",
 
-      source6Step: "6-Step Guided Wizard",
-      sourceContact: "Contact Inquiry Form",
+      sourceContact: "Contact Form",
 
       callLead: "Call",
       whatsappLead: "WhatsApp Lead",
@@ -1128,8 +1126,7 @@ export const translations: Record<Language, TranslationDictionary> = {
       fri: "الجمعة",
       sat: "السبت",
 
-      source6Step: "النموذج التفاعلي الموجّه (٦ خطوات)",
-      sourceContact: "نموذج التواصل السريع",
+      sourceContact: "نموذج التواصل",
 
       callLead: "اتصال هاتفي",
       whatsappLead: "مراسلة واتساب",

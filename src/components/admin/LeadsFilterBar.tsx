@@ -100,7 +100,6 @@ export default function LeadsFilterBar({
     { value: "WHATSAPP", label: isArabic ? "واتساب (WhatsApp)" : "WhatsApp" },
     { value: "FACEBOOK", label: isArabic ? "فيسبوك (Facebook)" : "Facebook Messenger" },
     { value: "ADMIN_CREATED", label: isArabic ? "إنشاء الموظفين (يدوي)" : "Staff Created Lead" },
-    { value: "6_STEP_FORM", label: t.admin.source6Step },
     { value: "CONTACT_FORM", label: t.admin.sourceContact },
     { value: "SERVICE_CARD", label: isArabic ? "بطاقات الخدمات الرئيسية" : "Service Cards" },
     { value: "INSTAGRAM", label: isArabic ? "إنستغرام (Instagram)" : "Instagram Direct" },

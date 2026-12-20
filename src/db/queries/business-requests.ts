@@ -3,7 +3,7 @@
 // ============================================================
 import { db } from "@/db";
 import { businessRequests, leadNotes, activityLogs, user } from "@/db/schema";
-import { eq, ne, desc, asc, and, or, ilike, sql, count, isNull } from "drizzle-orm";
+import { inArray, eq, ne, desc, asc, and, or, ilike, sql, count, isNull } from "drizzle-orm";
 import type { SQL, SQLWrapper } from "drizzle-orm";
 import type { LeadStatus, LeadPriority, LeadFilters, PaginatedResult } from "@/types";
 import {
@@ -139,7 +139,9 @@ export async function listBusinessRequests(
 
   // Filter by source
   if (filters.source) {
-    conditions.push(eq(businessRequests.source, filters.source));
+    conditions.push(filters.source === "CONTACT_FORM"
+      ? inArray(businessRequests.source, ["CONTACT_FORM", "6_STEP_FORM", "WEBSITE", "META_AD", "PHONE_CALL", "WALK_IN", "EXCEL_IMPORT"])
+      : eq(businessRequests.source, filters.source));
   }
 
   // Filter by status

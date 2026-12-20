@@ -1,7 +1,7 @@
 "use client";
 
 import React from "react";
-import { Sparkles, Mail, PencilLine, CreditCard, MessageCircle, MessageSquare, Camera } from "lucide-react";
+import { Mail, PencilLine, CreditCard, MessageCircle, MessageSquare, Camera } from "lucide-react";
 import { useLanguage } from "@/components/LanguageContext";
 
 interface SourceBadgeProps {
@@ -51,15 +51,6 @@ export default function SourceBadge({ source, size = "md" }: SourceBadgeProps) {
     );
   }
 
-  if (source === "CONTACT_FORM") {
-    return (
-      <span className={`inline-flex items-center font-sans font-bold tracking-wider rounded-md border bg-teal-500/10 text-teal-400 border-teal-500/30 ${sizeClass}`}>
-        <Mail size={iconSize} className="shrink-0 text-teal-400" />
-        <span>{t.admin.sourceContact}</span>
-      </span>
-    );
-  }
-
   if (source === "SERVICE_CARD") {
     return (
       <span className={`inline-flex items-center font-sans font-bold tracking-wider rounded-md border bg-blue-500/10 text-brand border-blue-500/30 ${sizeClass}`}>
@@ -69,11 +60,10 @@ export default function SourceBadge({ source, size = "md" }: SourceBadgeProps) {
     );
   }
 
-  // Default: 6-Step Guided Wizard
   return (
     <span className={`inline-flex items-center font-sans font-bold tracking-wider rounded-md border bg-[#D4AF37]/10 text-[var(--crm-accent)] border-[#D4AF37]/30 ${sizeClass}`}>
-      <Sparkles size={iconSize} className="shrink-0 text-[var(--crm-accent)]" />
-      <span>{t.admin.source6Step}</span>
+      <Mail size={iconSize} className="shrink-0 text-[var(--crm-accent)]" />
+      <span>{t.admin.sourceContact}</span>
     </span>
   );
 }
