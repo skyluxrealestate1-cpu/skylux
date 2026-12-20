@@ -32,17 +32,18 @@ try {
   sanitizedDatabaseUrl = rawDatabaseUrl.replace(/[?&]sslmode=[^&]+/g, "");
 }
 
-// Automatic IPv4 pooler fallback for local environments without IPv6 routing
-if (sanitizedDatabaseUrl.includes("db.pphtvmxhllbkwimbqswc.supabase.co")) {
-  sanitizedDatabaseUrl = sanitizedDatabaseUrl
-    .replace("db.pphtvmxhllbkwimbqswc.supabase.co:5432", "aws-0-eu-west-1.pooler.supabase.com:5432")
-    .replace("db.pphtvmxhllbkwimbqswc.supabase.co", "aws-0-eu-west-1.pooler.supabase.com")
-    .replace("://postgres:", "://postgres.pphtvmxhllbkwimbqswc:");
-} else if (sanitizedDatabaseUrl.includes("db.elqjkavewzvwwdijnjpv.supabase.co")) {
-  sanitizedDatabaseUrl = sanitizedDatabaseUrl
-    .replace("db.elqjkavewzvwwdijnjpv.supabase.co:5432", "aws-1-eu-west-1.pooler.supabase.com:5432")
-    .replace("db.elqjkavewzvwwdijnjpv.supabase.co", "aws-1-eu-west-1.pooler.supabase.com")
-    .replace("postgres:Sayed_ali28", "postgres.elqjkavewzvwwdijnjpv:Sayed_ali28");
+// Direct Supabase endpoints may need the IPv4 pooler. Preserve the
+// configured credentials, including percent-encoded password characters.
+const endpoint = new URL(sanitizedDatabaseUrl);
+const poolers: Record<string, string> = {
+  "db.pphtvmxhllbkwimbqswc.supabase.co": "aws-0-eu-west-1.pooler.supabase.com",
+  "db.elqjkavewzvwwdijnjpv.supabase.co": "aws-1-eu-west-1.pooler.supabase.com",
+};
+if (poolers[endpoint.hostname]) {
+  const project = endpoint.hostname.split(".")[1];
+  endpoint.hostname = poolers[endpoint.hostname];
+  if (endpoint.username === "postgres") endpoint.username = "postgres." + project;
+  sanitizedDatabaseUrl = endpoint.toString();
 }
 
 const globalForDb = globalThis as typeof globalThis & {
@@ -65,6 +66,7 @@ export const pool =
   globalForDb.__arenaNextJsPostgresqlPool ??
   new Pool({
     connectionString: sanitizedDatabaseUrl,
+    ...(process.env.VERCEL ? { max: 2, idleTimeoutMillis: 3000 } : {}),
     ssl: { rejectUnauthorized: false },
   });
 
