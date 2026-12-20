@@ -7,16 +7,18 @@ import { getActivityLogsByLeadId } from "@/db/queries/activity";
 import { listAdmins } from "@/db/queries/admins";
 import { getSkyLuxInventoryFull, getOrCreateSkyLuxSettings } from "@/db/queries/skylux";
 import { getAdminSession, hasPermission } from "@/lib/auth/permissions";
+import SalesLeadDetailClient from "@/components/admin/SalesLeadDetailClient";
 import LeadDetailClient from "@/components/admin/LeadDetailClient";
 import { ShieldCheck } from "lucide-react";
 
 export const dynamic = "force-dynamic";
 
 interface LeadDetailPageProps {
+  searchParams: Promise<{ view?: string }>;
   params: Promise<{ id: string }>;
 }
 
-export default async function LeadDetailPage({ params }: LeadDetailPageProps) {
+export default async function LeadDetailPage({ params, searchParams }: LeadDetailPageProps) {
   const { id: rawId } = await params;
   const leadId = parseInt(rawId, 10);
   if (isNaN(leadId)) redirect("/admin/leads");
@@ -54,13 +56,11 @@ export default async function LeadDetailPage({ params }: LeadDetailPageProps) {
     );
   }
 
-  const [rawNotes, logs, admins, duplicates, inventory, settings] = await Promise.all([
+  const [rawNotes, logs, admins, duplicates] = await Promise.all([
     getNotesByLeadId(leadId),
-    getActivityLogsByLeadId(leadId),
+    isSuperAdmin ? getActivityLogsByLeadId(leadId) : [],
     listAdmins(),
     getDuplicateLeadsForSingleLead(lead.id, lead.phone, lead.secondaryPhone),
-    getSkyLuxInventoryFull(),
-    getOrCreateSkyLuxSettings(),
   ]);
 
   const notes =
@@ -74,6 +74,28 @@ export default async function LeadDetailPage({ params }: LeadDetailPageProps) {
 
   const canAssign = isSuperAdmin && hasPermission(session.user, "leads.assign");
 
+  if ((await searchParams).view !== "actions") {
+    return (
+      <SalesLeadDetailClient
+        lead={lead}
+        duplicates={duplicates}
+        notes={notes}
+        logs={logs}
+        admins={admins}
+        isSuperAdmin={isSuperAdmin}
+        canAssign={canAssign}
+        canChangeStatus={hasPermission(session.user, "leads.change_status")}
+        canChangePriority={hasPermission(session.user, "leads.change_priority")}
+        canAddNotes={hasPermission(session.user, "leads.add_notes")}
+        canDelete={isSuperAdmin && hasPermission(session.user, "leads.delete")}
+      />
+    );
+  }
+
+  const [inventory, settings] = await Promise.all([
+    getSkyLuxInventoryFull(),
+    getOrCreateSkyLuxSettings(),
+  ]);
   return (
     <LeadDetailClient
       lead={lead}

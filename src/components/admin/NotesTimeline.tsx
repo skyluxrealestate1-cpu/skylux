@@ -74,12 +74,12 @@ export default function NotesTimeline({
       {/* Header */}
       <div className="flex items-center justify-between pb-3 border-b border-line">
         <div className="flex items-center gap-2">
-          <MessageSquare size={16} className="text-[#0021FF]" />
-          <h3 className="text-sm font-mono font-bold uppercase tracking-wider text-ink">
+          <MessageSquare size={16} className="text-[var(--crm-accent)]" />
+          <h3 className="text-sm font-sans font-bold uppercase tracking-wider text-ink">
             {t.admin.internalNotes} ({notes.length})
           </h3>
         </div>
-        <span className="text-[10px] font-mono text-muted uppercase">
+        <span className="text-[10px] font-sans text-muted uppercase">
           {t.admin.confidentialStaff}
         </span>
       </div>
@@ -92,7 +92,7 @@ export default function NotesTimeline({
             onChange={(e) => setContent(e.target.value)}
             placeholder={t.admin.addNotePlaceholder}
             rows={3}
-            className="w-full bg-chip border border-line rounded-xl px-4 py-3 text-xs text-ink placeholder-muted focus:outline-none focus:border-[#0021FF] transition-colors resize-none shadow-sm"
+            className="w-full bg-chip border border-line rounded-xl px-4 py-3 text-xs text-ink placeholder-muted focus:outline-none focus:border-[#D4AF37] transition-colors resize-none shadow-sm"
           />
 
           {error && <p className="text-xs text-rose-400">{error}</p>}
@@ -101,7 +101,7 @@ export default function NotesTimeline({
             <button
               type="submit"
               disabled={isSubmitting || !content.trim()}
-              className="inline-flex items-center gap-2 bg-[#0021FF] hover:bg-[#0021FF]/85 text-white font-bold text-xs tracking-wider px-5 py-2.5 rounded-xl uppercase transition-all disabled:opacity-40 shadow-sm"
+              className="inline-flex items-center gap-2 bg-[#D4AF37] hover:bg-[#D4AF37]/85 text-[#0B1428] font-bold text-xs tracking-wider px-5 py-2.5 rounded-xl uppercase transition-all disabled:opacity-40 shadow-sm"
             >
               <Send size={12} className="rtl:rotate-180" />
               <span>{isSubmitting ? t.admin.addingNote : t.admin.addNoteBtn}</span>
@@ -142,12 +142,12 @@ export default function NotesTimeline({
               >
                 <div className="flex items-center justify-between text-[11px] text-muted">
                   <div className="flex flex-wrap items-center gap-2">
-                    <User size={12} className="text-[#0021FF]" />
+                    <User size={12} className="text-[var(--crm-accent)]" />
                     <span className="font-semibold text-ink">
                       {note.authorName || (isArabic ? "موظف مسؤول" : "Staff")}
                     </span>
                     <span className="text-muted/40">•</span>
-                    <span className="font-mono flex items-center gap-1" dir="ltr">
+                    <span className="font-sans flex items-center gap-1" dir="ltr">
                       <Clock size={10} />
                       {new Date(note.createdAt).toLocaleString(isArabic ? "ar-EG" : "en-US", {
                         timeZone: "Africa/Cairo",
@@ -156,12 +156,12 @@ export default function NotesTimeline({
                       })}
                     </span>
                     {isPriorToAssignment && (
-                      <span className="px-1.5 py-0.5 rounded text-[9px] font-mono font-bold bg-amber-500/15 text-amber-400 border border-amber-500/30">
+                      <span className="px-1.5 py-0.5 rounded text-[9px] font-sans font-bold bg-amber-500/15 text-amber-400 border border-amber-500/30">
                         {isArabic ? "إسناد سابق (مخفي عن الموظف)" : "Prior (Hidden from staff)"}
                       </span>
                     )}
                     {note.section && (
-                      <span className="px-1.5 py-0.5 rounded text-[9px] font-mono font-semibold bg-amber-500/10 text-amber-500 border border-amber-500/25">
+                      <span className="px-1.5 py-0.5 rounded text-[9px] font-sans font-semibold bg-amber-500/10 text-amber-500 border border-amber-500/25">
                         {note.section === "CUSTOMER_PROFILE"
                           ? t.admin.sectionLabels.customerProfile
                           : note.section === "BUSINESS_ENTITY"

@@ -87,7 +87,7 @@ export default function SectionNotesBox({
       {/* Existing Section Notes List */}
       {sectionNotes.length > 0 && (
         <div className="flex flex-col gap-2">
-          <div className="flex items-center gap-1.5 text-[11px] font-mono font-bold text-amber-500">
+          <div className="flex items-center gap-1.5 text-[11px] font-sans font-bold text-amber-500">
             <MessageSquare size={12} />
             <span>
               {t.admin.sectionNotesCount} ({sectionNotes.length})
@@ -110,11 +110,11 @@ export default function SectionNotesBox({
                   <div className="flex items-center justify-between text-[10px] text-muted">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="inline-flex items-center gap-1 font-semibold text-ink">
-                        <User size={11} className="text-[#0021FF]" />
+                        <User size={11} className="text-[var(--crm-accent)]" />
                         {note.authorName || (isArabic ? "موظف مسؤول" : "Staff")}
                       </span>
                       <span className="text-muted/40">•</span>
-                      <span className="font-mono flex items-center gap-1" dir="ltr">
+                      <span className="font-sans flex items-center gap-1" dir="ltr">
                         <Clock size={10} />
                         {new Date(note.createdAt).toLocaleString(isArabic ? "ar-EG" : "en-US", {
                           timeZone: "Africa/Cairo",
@@ -123,7 +123,7 @@ export default function SectionNotesBox({
                         })}
                       </span>
                       {isPriorToAssignment && (
-                        <span className="px-1.5 py-0.5 rounded text-[8px] font-mono font-bold bg-amber-500/15 text-amber-400 border border-amber-500/30">
+                        <span className="px-1.5 py-0.5 rounded text-[8px] font-sans font-bold bg-amber-500/15 text-amber-400 border border-amber-500/30">
                           {isArabic ? "إسناد سابق" : "Prior"}
                         </span>
                       )}
@@ -159,7 +159,7 @@ export default function SectionNotesBox({
             <button
               type="button"
               onClick={() => setIsOpen(true)}
-              className="inline-flex items-center gap-1.5 text-[11px] font-mono font-semibold text-[#0021FF] hover:text-[#0021FF]/80 py-1 px-2.5 rounded-lg hover:bg-[#0021FF]/5 transition-colors border border-transparent hover:border-[#0021FF]/20"
+              className="inline-flex items-center gap-1.5 text-[11px] font-sans font-semibold text-[var(--crm-accent)] hover:text-[var(--crm-accent)]/80 py-1 px-2.5 rounded-lg hover:bg-[#D4AF37]/5 transition-colors border border-transparent hover:border-[#D4AF37]/20"
             >
               <Plus size={13} />
               <span>{t.admin.addSectionNote}</span>
@@ -170,8 +170,8 @@ export default function SectionNotesBox({
               className="p-3 rounded-xl border border-line bg-chip/40 flex flex-col gap-2.5 animate-fadeIn"
             >
               <div className="flex items-center justify-between">
-                <span className="text-[10px] font-mono uppercase tracking-wider text-muted font-bold flex items-center gap-1.5">
-                  <MessageSquare size={11} className="text-[#0021FF]" />
+                <span className="text-[10px] font-sans uppercase tracking-wider text-muted font-bold flex items-center gap-1.5">
+                  <MessageSquare size={11} className="text-[var(--crm-accent)]" />
                   {t.admin.addSectionNote}
                 </span>
                 <button
@@ -191,12 +191,12 @@ export default function SectionNotesBox({
                 onChange={(e) => setContent(e.target.value)}
                 placeholder={t.admin.sectionNotePlaceholder}
                 rows={2}
-                className="w-full bg-surface border border-line rounded-lg p-2 text-xs text-ink placeholder:text-muted/60 focus:outline-hidden focus:border-[#0021FF] transition-colors resize-none font-sans"
+                className="w-full bg-surface border border-line rounded-lg p-2 text-xs text-ink placeholder:text-muted/60 focus:outline-hidden focus:border-[#D4AF37] transition-colors resize-none font-sans"
                 autoFocus
               />
 
               {error && (
-                <div className="text-[11px] text-rose-500 font-mono font-medium">
+                <div className="text-[11px] text-rose-500 font-sans font-medium">
                   {error}
                 </div>
               )}
@@ -213,14 +213,14 @@ export default function SectionNotesBox({
                       setIsOpen(false);
                       setError("");
                     }}
-                    className="px-2.5 py-1 text-[11px] font-mono text-muted hover:text-ink transition-colors"
+                    className="px-2.5 py-1 text-[11px] font-sans text-muted hover:text-ink transition-colors"
                   >
                     {t.admin.cancelSectionNote}
                   </button>
                   <button
                     type="submit"
                     disabled={isSubmitting || !content.trim()}
-                    className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-[#0021FF] hover:bg-[#0021FF]/90 text-white text-[11px] font-mono font-bold shadow-xs disabled:opacity-40 transition-all"
+                    className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-[#D4AF37] hover:bg-[#D4AF37]/90 text-[#0B1428] text-[11px] font-sans font-bold shadow-xs disabled:opacity-40 transition-all"
                   >
                     <Send size={10} className="rtl:rotate-180" />
                     <span>

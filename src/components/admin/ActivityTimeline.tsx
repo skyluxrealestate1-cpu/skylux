@@ -67,8 +67,8 @@ export default function ActivityTimeline({ logs }: ActivityTimelineProps) {
   return (
     <div className="flex flex-col gap-5">
       <div className="flex items-center gap-2 pb-3 border-b border-line">
-        <History size={16} className="text-[#0021FF]" />
-        <h3 className="text-sm font-mono font-bold uppercase tracking-wider text-ink">
+        <History size={16} className="text-[var(--crm-accent)]" />
+        <h3 className="text-sm font-sans font-bold uppercase tracking-wider text-ink">
           {t.admin.auditHistory} ({logs.length})
         </h3>
       </div>
@@ -85,7 +85,7 @@ export default function ActivityTimeline({ logs }: ActivityTimelineProps) {
               className="p-4 rounded-xl border border-line bg-chip/40 flex items-start justify-between gap-4 text-xs shadow-sm"
             >
               <div className="flex items-start gap-3">
-                <div className="w-6 h-6 rounded-md bg-[#0021FF]/10 text-[#0021FF] flex items-center justify-center shrink-0 mt-0.5">
+                <div className="w-6 h-6 rounded-md bg-[#D4AF37]/10 text-[var(--crm-accent)] flex items-center justify-center shrink-0 mt-0.5">
                   <ShieldCheck size={12} />
                 </div>
 
@@ -100,7 +100,7 @@ export default function ActivityTimeline({ logs }: ActivityTimelineProps) {
                 </div>
               </div>
 
-              <div className="flex items-center gap-1 text-[10px] font-mono text-muted shrink-0" dir="ltr">
+              <div className="flex items-center gap-1 text-[10px] font-sans text-muted shrink-0" dir="ltr">
                 <Clock size={10} />
                 <span>
                   {new Date(log.createdAt).toLocaleString(isArabic ? "ar-EG" : "en-US", {

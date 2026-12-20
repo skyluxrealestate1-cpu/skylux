@@ -69,17 +69,17 @@ export default function ReassignProgressModal({
         dir={isArabic ? "rtl" : "ltr"}
       >
         {/* Subtle background glow */}
-        <div className="absolute -top-24 -right-24 w-56 h-56 bg-[#0021FF]/10 rounded-full blur-3xl pointer-events-none" />
+        <div className="absolute -top-24 -right-24 w-56 h-56 bg-[#D4AF37]/10 rounded-full blur-3xl pointer-events-none" />
         <div className="absolute -bottom-24 -left-24 w-56 h-56 bg-purple-500/10 rounded-full blur-3xl pointer-events-none" />
 
         {/* Header */}
         <div className="flex items-start justify-between gap-4">
           <div className="flex items-center gap-3.5">
-            <div className="w-12 h-12 rounded-2xl bg-[#0021FF]/10 border border-[#0021FF]/30 text-[#0021FF] flex items-center justify-center shrink-0 shadow-[0_0_20px_rgba(0,33,255,0.25)]">
+            <div className="w-12 h-12 rounded-2xl bg-[#D4AF37]/10 border border-[#D4AF37]/30 text-[var(--crm-accent)] flex items-center justify-center shrink-0 shadow-[0_0_20px_rgba(212,175,55,0.25)]">
               <UserCheck size={22} />
             </div>
             <div>
-              <h3 className="text-base sm:text-lg font-bold text-ink font-mono tracking-tight">
+              <h3 className="text-base sm:text-lg font-bold text-ink font-sans tracking-tight">
                 {isArabic
                   ? "إعادة إسناد العميل — سجل المتابعة"
                   : "Reassign Lead — Progress Access"}
@@ -106,7 +106,7 @@ export default function ReassignProgressModal({
         {/* Lead Context Pill */}
         <div className="p-3.5 rounded-2xl bg-chip/60 border border-line flex flex-wrap items-center justify-between gap-2.5 text-xs">
           <div className="flex items-center gap-2">
-            <span className="font-mono font-bold text-ink" dir="ltr">
+            <span className="font-sans font-bold text-ink" dir="ltr">
               {leadRequestId}
             </span>
             {companyName && (
@@ -119,11 +119,11 @@ export default function ReassignProgressModal({
             )}
           </div>
           <div className="flex items-center gap-2">
-            <span className="px-2 py-0.5 rounded-md bg-[#0021FF]/10 border border-[#0021FF]/20 text-[#0021FF] font-mono text-[11px] font-bold">
+            <span className="px-2 py-0.5 rounded-md bg-[#D4AF37]/10 border border-[#D4AF37]/20 text-[var(--crm-accent)] font-sans text-[11px] font-bold">
               {isArabic ? "الموظف الجديد:" : "New Assignee:"} {targetAdminName}
             </span>
             {notesCount > 0 && (
-              <span className="px-2 py-0.5 rounded-md bg-purple-500/10 border border-purple-500/20 text-purple-400 font-mono text-[11px]">
+              <span className="px-2 py-0.5 rounded-md bg-purple-500/10 border border-purple-500/20 text-purple-400 font-sans text-[11px]">
                 {notesCount} {isArabic ? "ملاحظة" : "note(s)"}
               </span>
             )}
@@ -137,18 +137,18 @@ export default function ReassignProgressModal({
             type="button"
             disabled={loading}
             onClick={() => onSelectChoice(true)}
-            className="group relative p-4 rounded-2xl bg-chip/40 hover:bg-[#0021FF]/10 border border-line hover:border-[#0021FF]/50 transition-all flex flex-col justify-between gap-3 text-start cursor-pointer hover:shadow-[0_0_20px_rgba(0,33,255,0.15)] disabled:opacity-50"
+            className="group relative p-4 rounded-2xl bg-chip/40 hover:bg-[#D4AF37]/10 border border-line hover:border-[#D4AF37]/50 transition-all flex flex-col justify-between gap-3 text-start cursor-pointer hover:shadow-[0_0_20px_rgba(212,175,55,0.15)] disabled:opacity-50"
           >
             <div className="flex flex-col gap-2">
               <div className="flex items-center justify-between">
-                <div className="w-8 h-8 rounded-xl bg-[#0021FF]/10 text-[#0021FF] flex items-center justify-center group-hover:scale-110 transition-transform">
+                <div className="w-8 h-8 rounded-xl bg-[#D4AF37]/10 text-[var(--crm-accent)] flex items-center justify-center group-hover:scale-110 transition-transform">
                   <Eye size={16} />
                 </div>
-                <span className="text-[10px] font-mono uppercase tracking-wider font-bold px-2 py-0.5 rounded-md bg-[#0021FF]/15 text-[#0021FF] border border-[#0021FF]/30">
+                <span className="text-[10px] font-sans uppercase tracking-wider font-bold px-2 py-0.5 rounded-md bg-[#D4AF37]/15 text-[var(--crm-accent)] border border-[#D4AF37]/30">
                   {isArabic ? "مُستحسن" : "Recommended"}
                 </span>
               </div>
-              <h4 className="text-xs sm:text-sm font-bold text-ink group-hover:text-[#0021FF] transition-colors">
+              <h4 className="text-xs sm:text-sm font-bold text-ink group-hover:text-[var(--crm-accent)] transition-colors">
                 {isArabic
                   ? "السماح بالاطلاع على التقدم السابق"
                   : "Allow Viewing Previous Progress"}
@@ -160,7 +160,7 @@ export default function ReassignProgressModal({
               </p>
             </div>
 
-            <div className="flex items-center gap-1 text-[11px] font-mono font-bold text-[#0021FF] pt-2 border-t border-line/40">
+            <div className="flex items-center gap-1 text-[11px] font-sans font-bold text-[var(--crm-accent)] pt-2 border-t border-line/40">
               <span>{isArabic ? "اختيار هذا المسار" : "Select Full History"}</span>
               <ArrowRight size={12} className="rtl:rotate-180 group-hover:translate-x-1 rtl:group-hover:-translate-x-1 transition-transform" />
             </div>
@@ -178,7 +178,7 @@ export default function ReassignProgressModal({
                 <div className="w-8 h-8 rounded-xl bg-purple-500/10 text-purple-400 flex items-center justify-center group-hover:scale-110 transition-transform">
                   <EyeOff size={16} />
                 </div>
-                <span className="text-[10px] font-mono uppercase tracking-wider font-bold px-2 py-0.5 rounded-md bg-purple-500/15 text-purple-400 border border-purple-500/30">
+                <span className="text-[10px] font-sans uppercase tracking-wider font-bold px-2 py-0.5 rounded-md bg-purple-500/15 text-purple-400 border border-purple-500/30">
                   {isArabic ? "صفحة جديدة" : "Fresh Slate"}
                 </span>
               </div>
@@ -194,7 +194,7 @@ export default function ReassignProgressModal({
               </p>
             </div>
 
-            <div className="flex items-center gap-1 text-[11px] font-mono font-bold text-purple-400 pt-2 border-t border-line/40">
+            <div className="flex items-center gap-1 text-[11px] font-sans font-bold text-purple-400 pt-2 border-t border-line/40">
               <span>{isArabic ? "بدء صفحة جديدة" : "Start Fresh"}</span>
               <ArrowRight size={12} className="rtl:rotate-180 group-hover:translate-x-1 rtl:group-hover:-translate-x-1 transition-transform" />
             </div>
@@ -203,7 +203,7 @@ export default function ReassignProgressModal({
 
         {/* Footer / Cancel */}
         <div className="flex items-center justify-between pt-2 border-t border-line">
-          <p className="text-[10px] text-muted font-mono">
+          <p className="text-[10px] text-muted font-sans">
             {isArabic
               ? "* لا يؤثر هذا الخيار على صلاحيات المسؤول العام"
               : "* Super Admins always retain 100% visibility"}
@@ -213,7 +213,7 @@ export default function ReassignProgressModal({
             type="button"
             onClick={onCancel}
             disabled={loading}
-            className="px-4 py-2 rounded-xl text-xs font-mono text-muted hover:text-ink hover:bg-chip border border-transparent hover:border-line transition-colors disabled:opacity-40 cursor-pointer"
+            className="px-4 py-2 rounded-xl text-xs font-sans text-muted hover:text-ink hover:bg-chip border border-transparent hover:border-line transition-colors disabled:opacity-40 cursor-pointer"
           >
             {isArabic ? "إلغاء الأمر" : "Cancel"}
           </button>

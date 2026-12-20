@@ -295,7 +295,7 @@ export default function LeadDetailClient({
             {isAr ? "العملاء" : "Leads"}
           </Link>
           <span>›</span>
-          <span className="text-ink font-bold">{lead.name}</span>
+          <Link className="text-ink font-bold hover:underline" href={`/admin/leads/${lead.id}`}>{lead.name}</Link>
         </div>
 
         <div className="flex items-center gap-2">

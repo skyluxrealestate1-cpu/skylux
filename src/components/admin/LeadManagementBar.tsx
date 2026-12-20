@@ -8,6 +8,7 @@ import {
   updateLeadFollowUpAction,
   deleteLeadAction,
 } from "@/app/admin-actions";
+import { translateLeadStatus } from "@/lib/translate-lead";
 import type { LeadStatus, LeadPriority } from "@/types";
 import { LEAD_STATUSES, LEAD_PRIORITIES } from "@/types";
 import { useRouter } from "next/navigation";
@@ -238,7 +239,7 @@ export default function LeadManagementBar({
 
   const statusOptions = LEAD_STATUSES.map((s) => ({
     value: s,
-    label: statusLabelMap[s] || s.replace("_", " "),
+    label: statusLabelMap[s] || translateLeadStatus(s, isArabic),
   }));
 
   const priorityOptions = LEAD_PRIORITIES.map((p) => ({
@@ -303,14 +304,14 @@ export default function LeadManagementBar({
 
         {/* Follow-up Schedule selector */}
         <div className="flex flex-col gap-1.5 relative" ref={popoverRef}>
-          <label className="text-[10px] font-mono uppercase tracking-wider text-muted font-bold block">
+          <label className="text-[10px] font-sans uppercase tracking-wider text-muted font-bold block">
             {t.admin.followUpSchedule}
           </label>
           <button
             type="button"
             disabled={!canChangeStatus || loading}
             onClick={() => setFollowUpOpen((prev) => !prev)}
-            className="h-[38px] px-3 py-2 rounded-xl bg-chip hover:bg-chip-hover border border-line text-xs font-mono font-bold flex items-center justify-between gap-2.5 transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer text-start min-w-[170px]"
+            className="h-[38px] px-3 py-2 rounded-xl bg-chip hover:bg-chip-hover border border-line text-xs font-sans font-bold flex items-center justify-between gap-2.5 transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer text-start min-w-[170px]"
           >
             <div className="flex items-center gap-2 truncate">
               <Calendar
@@ -345,9 +346,9 @@ export default function LeadManagementBar({
           {/* Follow-up Popover */}
           {followUpOpen && (
             <div className="absolute top-full mt-2 start-0 z-50 p-3.5 rounded-2xl bg-surface border border-line shadow-2xl min-w-[280px] max-w-[320px] flex flex-col gap-3">
-              <div className="flex items-center justify-between pb-2 border-b border-line text-xs font-mono">
+              <div className="flex items-center justify-between pb-2 border-b border-line text-xs font-sans">
                 <span className="font-bold text-ink flex items-center gap-1.5">
-                  <Clock size={12} className="text-[#0021FF]" />
+                  <Clock size={12} className="text-[var(--crm-accent)]" />
                   {t.admin.followUpSchedule}
                 </span>
                 {currentFollowUpAt && (
@@ -364,35 +365,35 @@ export default function LeadManagementBar({
 
               {/* Quick Presets */}
               <div className="flex flex-col gap-1.5">
-                <span className="text-[10px] font-mono text-muted uppercase tracking-wider">
+                <span className="text-[10px] font-sans text-muted uppercase tracking-wider">
                   {isArabic ? "اختيارات سريعة" : "Quick Presets"}
                 </span>
                 <div className="grid grid-cols-2 gap-1.5">
                   <button
                     type="button"
                     onClick={() => handleFollowUpChange(getPresetDate(0))}
-                    className="px-2.5 py-1.5 rounded-lg bg-chip hover:bg-chip-hover border border-line text-[11px] font-mono font-medium text-ink hover:text-[#0021FF] hover:border-[#0021FF]/40 transition-colors text-center cursor-pointer"
+                    className="px-2.5 py-1.5 rounded-lg bg-chip hover:bg-chip-hover border border-line text-[11px] font-sans font-medium text-ink hover:text-[var(--crm-accent)] hover:border-[#D4AF37]/40 transition-colors text-center cursor-pointer"
                   >
                     {t.admin.quickToday}
                   </button>
                   <button
                     type="button"
                     onClick={() => handleFollowUpChange(getPresetDate(1))}
-                    className="px-2.5 py-1.5 rounded-lg bg-chip hover:bg-chip-hover border border-line text-[11px] font-mono font-medium text-ink hover:text-[#0021FF] hover:border-[#0021FF]/40 transition-colors text-center cursor-pointer"
+                    className="px-2.5 py-1.5 rounded-lg bg-chip hover:bg-chip-hover border border-line text-[11px] font-sans font-medium text-ink hover:text-[var(--crm-accent)] hover:border-[#D4AF37]/40 transition-colors text-center cursor-pointer"
                   >
                     {t.admin.quickTomorrow}
                   </button>
                   <button
                     type="button"
                     onClick={() => handleFollowUpChange(getPresetDate(3))}
-                    className="px-2.5 py-1.5 rounded-lg bg-chip hover:bg-chip-hover border border-line text-[11px] font-mono font-medium text-ink hover:text-[#0021FF] hover:border-[#0021FF]/40 transition-colors text-center cursor-pointer"
+                    className="px-2.5 py-1.5 rounded-lg bg-chip hover:bg-chip-hover border border-line text-[11px] font-sans font-medium text-ink hover:text-[var(--crm-accent)] hover:border-[#D4AF37]/40 transition-colors text-center cursor-pointer"
                   >
                     {t.admin.quickIn3Days}
                   </button>
                   <button
                     type="button"
                     onClick={() => handleFollowUpChange(getPresetDate(7))}
-                    className="px-2.5 py-1.5 rounded-lg bg-chip hover:bg-chip-hover border border-line text-[11px] font-mono font-medium text-ink hover:text-[#0021FF] hover:border-[#0021FF]/40 transition-colors text-center cursor-pointer"
+                    className="px-2.5 py-1.5 rounded-lg bg-chip hover:bg-chip-hover border border-line text-[11px] font-sans font-medium text-ink hover:text-[var(--crm-accent)] hover:border-[#D4AF37]/40 transition-colors text-center cursor-pointer"
                   >
                     {t.admin.quickIn1Week}
                   </button>
@@ -401,7 +402,7 @@ export default function LeadManagementBar({
 
               {/* Custom Date Input */}
               <div className="flex flex-col gap-1.5 pt-1 border-t border-line">
-                <span className="text-[10px] font-mono text-muted uppercase tracking-wider">
+                <span className="text-[10px] font-sans text-muted uppercase tracking-wider">
                   {isArabic ? "أو حدد تاريخاً مخصصاً" : "Or Pick Specific Date"}
                 </span>
                 <div className="flex items-center gap-2">
@@ -409,13 +410,13 @@ export default function LeadManagementBar({
                     type="date"
                     value={customDate}
                     onChange={(e) => setCustomDate(e.target.value)}
-                    className="w-full bg-chip border border-line rounded-xl px-2.5 py-1.5 text-xs text-ink font-mono focus:outline-none focus:border-[#0021FF]"
+                    className="w-full bg-chip border border-line rounded-xl px-2.5 py-1.5 text-xs text-ink font-sans focus:outline-none focus:border-[#D4AF37]"
                   />
                   <button
                     type="button"
                     onClick={() => customDate && handleFollowUpChange(customDate)}
                     disabled={!customDate}
-                    className="px-3 py-1.5 rounded-xl bg-[#0021FF] text-white text-xs font-mono font-bold hover:bg-[#0021FF]/90 transition-colors disabled:opacity-40 shrink-0 cursor-pointer"
+                    className="px-3 py-1.5 rounded-xl bg-[#D4AF37] text-[#0B1428] text-xs font-sans font-bold hover:bg-[#D4AF37]/90 transition-colors disabled:opacity-40 shrink-0 cursor-pointer"
                   >
                     {t.admin.save}
                   </button>
@@ -429,7 +430,7 @@ export default function LeadManagementBar({
       <div className="flex items-center gap-3">
         {msg && (
           <span
-            className={`text-xs font-mono flex items-center gap-1 ${
+            className={`text-xs font-sans flex items-center gap-1 ${
               msg.type === "success" ? "text-emerald-400" : "text-rose-400"
             }`}
           >
@@ -443,7 +444,7 @@ export default function LeadManagementBar({
             type="button"
             onClick={() => setConfirmDeleteOpen(true)}
             disabled={loading}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold text-rose-400 hover:text-white hover:bg-rose-500/20 border border-rose-500/30 transition-colors font-mono disabled:opacity-40"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold text-rose-400 hover:text-white hover:bg-rose-500/20 border border-rose-500/30 transition-colors font-sans disabled:opacity-40"
           >
             <Trash2 size={12} />
             <span>{t.admin.deleteLead}</span>
