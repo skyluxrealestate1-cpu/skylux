@@ -1,3 +1,4 @@
+import { salesPerformance } from "@/lib/sales-performance";
 // ============================================================
 // SkyLux Properties × B-Blox — Unified CRM Database Queries
 // ============================================================
@@ -628,73 +629,12 @@ export async function getSkyLuxReportsFull(filters?: {
     filteredLeads = filteredLeads.filter((l) => l.assignedTo === filters.agentId);
   }
 
-  const total = Math.max(filteredLeads.length, 1);
-
-  const stageReachOrder: Record<string, number> = {
-    NEW: 1,
-    CONTACTED: 2,
-    QUALIFIED: 3,
-    SITE_VISIT_BOOKED: 4,
-    OFFER_EOI: 5,
-    RESERVED: 6,
-    CONTRACT_SIGNED: 7,
-    COMMISSION_COLLECTED: 8,
-    LOST: 2,
-  };
-
-  const reachedAtLeast = (minOrder: number) =>
-    Math.round(
-      (filteredLeads.filter((l) => {
-        const st = normalizeToSkyLuxStage(l.status);
-        return (stageReachOrder[st] || 1) >= minOrder;
-      }).length /
-        total) *
-        100
-    );
-
-  const funnel = {
-    contactedPct: reachedAtLeast(2),
-    qualifiedPct: reachedAtLeast(3),
-    visitPct: reachedAtLeast(4),
-    offerPct: reachedAtLeast(5),
-    reservedPct: reachedAtLeast(6),
-    contractPct: reachedAtLeast(7),
-    wonPct: reachedAtLeast(8),
-  };
-
   const filteredCampaigns =
     filters?.source && filters.source !== "ALL"
       ? campaigns.filter((c) => c.source.toUpperCase() === filters.source!.toUpperCase())
       : campaigns;
 
-  const agentStats = allUsers
-    .filter((u) => u.role !== "DEV_ADMIN")
-    .map((u) => {
-      const uLeads = filteredLeads.filter((l) => l.assignedTo === u.id);
-      const replies = uLeads
-        .map((l) => l.replyMinutes)
-        .filter((m): m is number => typeof m === "number" && m > 0);
-      const avgReplyMin =
-        replies.length > 0
-          ? Math.round(replies.reduce((a, b) => a + b, 0) / replies.length)
-          : 15;
-      const visits = uLeads.filter(
-        (l) => normalizeToSkyLuxStage(l.status) === "SITE_VISIT_BOOKED" || Boolean(l.siteVisitAt)
-      ).length;
-      const deals = allContracts.filter(
-        (c) => c.agentUserId === u.id && c.dealStage !== "CANCELLED"
-      ).length;
-      return {
-        id: u.id,
-        name: u.name.split(" (")[0],
-        role: u.role,
-        leadsCount: uLeads.length,
-        avgReplyMin,
-        visitsCount: visits,
-        dealsCount: deals,
-        conversionPct: uLeads.length > 0 ? Math.round((deals / uLeads.length) * 100) : 0,
-      };
-    });
+  const { funnel, agentStats } = salesPerformance(filteredLeads, allUsers, allContracts);
 
   return {
     campaigns: filteredCampaigns.map((c) => ({
@@ -722,4 +662,25 @@ export async function getSkyLuxReportsFull(filters?: {
       CreatedAt: new Date(l.createdAt).toISOString().slice(0, 10),
     })),
   };
+}
+
+
+export async function getSalesPerformanceData() {
+  const [leads, agents, contracts] = await Promise.all([
+    db.select({
+      createdAt: businessRequests.createdAt,
+      status: businessRequests.status,
+      assignedTo: businessRequests.assignedTo,
+      replyMinutes: businessRequests.replyMinutes,
+      siteVisitAt: businessRequests.siteVisitAt,
+    }).from(businessRequests),
+    db.select({ id: user.id, name: user.name, role: user.role })
+      .from(user).where(eq(user.isActive, true)),
+    db.select({
+      createdAt: financeContracts.createdAt,
+      agentUserId: financeContracts.agentUserId,
+      dealStage: financeContracts.dealStage,
+    }).from(financeContracts),
+  ]);
+  return { leads, agents, contracts };
 }

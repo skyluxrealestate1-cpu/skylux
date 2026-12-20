@@ -47,8 +47,6 @@ export default function AdminTopbar({
       return isAr ? "الوحدات والمشاريع" : "Inventory";
     if (pathname.startsWith("/admin/deals")) return isAr ? "الصفقات والعمولات" : "Deals";
     if (pathname.startsWith("/admin/tasks")) return isAr ? "المهام والمكالمات" : "Tasks";
-    if (pathname.startsWith("/admin/reports"))
-      return isAr ? "التقارير والحملات" : "Reports";
     if (pathname.startsWith("/admin/hr-payroll")) return isAr ? "الموارد البشرية والرواتب" : "HR & Payroll";
     if (pathname.startsWith("/admin/finance-installments")) return isAr ? "دفتر الأستاذ والأقساط" : "Finance & Installments";
     if (pathname.startsWith("/admin/audit-trail")) return isAr ? "سجل التدقيق" : "Audit Trail";

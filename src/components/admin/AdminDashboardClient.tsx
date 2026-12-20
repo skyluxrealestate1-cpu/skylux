@@ -282,12 +282,12 @@ export default function AdminDashboardClient({
                   {isAr ? "توزيع القنوات الإعلانية والمباشرة" : "Where incoming buyer inquiries came from"}
                 </p>
               </div>
-              <Link
-                href="/admin/reports"
+              {isManager && <Link
+                href="/admin/analytics"
                 className="text-xs font-bold text-[#A0801F] dark:text-[#D4AF37] hover:underline"
               >
-                {isAr ? "التقارير ←" : "Reports →"}
-              </Link>
+                {isAr ? "التحليلات ←" : "Analytics →"}
+              </Link>}
             </div>
 
             <div className="space-y-3.5 pt-1">

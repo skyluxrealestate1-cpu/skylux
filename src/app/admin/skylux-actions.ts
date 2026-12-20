@@ -42,7 +42,7 @@ function revalidateAllCrmPaths(leadId?: number, unitId?: number) {
   revalidatePath("/admin/deals");
   revalidatePath("/admin/finance-installments");
   revalidatePath("/admin/tasks");
-  revalidatePath("/admin/reports");
+  revalidatePath("/admin/analytics");
   revalidatePath("/admin/settings");
   revalidatePath("/admin/audit-trail");
   if (leadId) revalidatePath(`/admin/leads/${leadId}`);

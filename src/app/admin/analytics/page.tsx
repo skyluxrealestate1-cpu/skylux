@@ -1,3 +1,4 @@
+import { getSalesPerformanceData } from "@/db/queries/skylux";
 import React from "react";
 import { getAdminSession } from "@/lib/auth/permissions";
 import { redirect, notFound } from "next/navigation";
@@ -21,7 +22,7 @@ export default async function AdminAnalyticsPage() {
   }
 
   // Fetch full analytics telemetry (90 days window for flexible client filtering)
-  const analyticsData = await getFullAnalyticsData(90);
+  const [analyticsData, sales] = await Promise.all([getFullAnalyticsData(90), getSalesPerformanceData()]);
 
-  return <AnalyticsDashboardClient initialData={analyticsData} />;
+  return <AnalyticsDashboardClient initialData={analyticsData} sales={sales} />;
 }

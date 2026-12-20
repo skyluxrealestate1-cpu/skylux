@@ -32,7 +32,7 @@ const SCREENS = [
   { num: "4", title: "Inventory & Unit Card", desc: "Developers › Projects › Units, Excel price lists, branded PDF sheet & plan calculator.", href: "/admin/inventory", icon: Building2 },
   { num: "5", title: "Deals & Commissions", desc: "Offer/EOI → Reserved → Contract → Commission, document uploads & auto unit release.", href: "/admin/deals", icon: Handshake },
   { num: "6", title: "Tasks & Visits Calendar", desc: "Today's calls and visits with late ones first, mandatory next-step completion & reschedule log.", href: "/admin/tasks", icon: CheckSquare },
-  { num: "7", title: "Reports & Campaign ROI", desc: "Leads and cost per lead (EGP) by campaign, conversion funnel & logged Excel export.", href: "/admin/reports", icon: BarChart3 },
+  { num: "7", title: "Sales Analytics", desc: "Lead conversion, response times, visits and deals by consultant.", href: "/admin/analytics", icon: BarChart3 },
   { num: "8", title: "Manager Settings", desc: "Users & roles, round-robin lead sharing, stages & lost reasons, WhatsApp templates & rates.", href: "/admin/settings", icon: Settings },
   { num: "+", title: "HR, Audit Trail & Backups", desc: "Broker payroll & attendance, immutable activity audit trail, and disaster recovery snapshots.", href: "/admin/hr-payroll", icon: Briefcase },
 ];

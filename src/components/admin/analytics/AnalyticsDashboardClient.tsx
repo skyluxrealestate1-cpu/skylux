@@ -2,6 +2,9 @@
 
 import React, { useState, useEffect, useMemo } from "react";
 import AnalyticsHeader from "@/components/admin/analytics/AnalyticsHeader";
+import SalesPerformance from "./SalesPerformance";
+import { salesPerformance } from "@/lib/sales-performance";
+import type { getSalesPerformanceData } from "@/db/queries/skylux";
 import KPITiles from "@/components/admin/analytics/KPITiles";
 import LeadVolumeChart from "@/components/admin/analytics/LeadVolumeChart";
 import StatusFunnelChart from "@/components/admin/analytics/StatusFunnelChart";
@@ -20,10 +23,11 @@ import type {
 
 interface AnalyticsDashboardClientProps {
   initialData: FullAnalyticsPayload;
+  sales: Awaited<ReturnType<typeof getSalesPerformanceData>>;
 }
 
 export default function AnalyticsDashboardClient({
-  initialData,
+  initialData, sales,
 }: AnalyticsDashboardClientProps) {
   const [mode, setMode] = useState<AnalyticsMode>("command");
   const [timeRange, setTimeRange] = useState<AnalyticsTimeRange>("30d");
@@ -82,6 +86,20 @@ export default function AnalyticsDashboardClient({
     return initialData.volume;
   }, [initialData.volume, timeRange, startDate, endDate]);
 
+  const performance = useMemo(() => {
+    const date = new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Cairo" });
+    const today = date.format(new Date());
+    const first = new Date(today);
+    first.setUTCDate(first.getUTCDate() - (parseInt(timeRange, 10) - 1 || 0));
+    const from = timeRange === "custom" ? startDate : first.toISOString().slice(0, 10);
+    const to = timeRange === "custom" ? endDate : today;
+    const inRange = ({ createdAt }: { createdAt: Date }) => {
+      const day = date.format(new Date(createdAt));
+      return (!from || day >= from) && (!to || day <= to);
+    };
+    return salesPerformance(sales.leads.filter(inRange), sales.agents, sales.contracts.filter(inRange));
+  }, [sales, timeRange, startDate, endDate]);
+
   const isReport = mode === "report";
 
   return (
@@ -119,6 +137,8 @@ export default function AnalyticsDashboardClient({
           <StatusFunnelChart data={initialData.statusDistribution} />
         </div>
       </div>
+
+      <SalesPerformance data={performance} />
 
       {/* Row 3: Acquisition Sources & Priority Distribution Matrix */}
       <div

@@ -1,6 +1,6 @@
 import {
   LayoutDashboard, Users, ChartSpline, Building, Handshake, Briefcase, Landmark, Inbox,
-  BarChart3, History, Bell, ShieldCheck, DatabaseBackup, KeyRound, Settings,
+  History, Bell, ShieldCheck, DatabaseBackup, KeyRound, Settings,
 } from "lucide-react";
 
 export function adminNavigation(role: string | undefined, permissions: string[]) {
@@ -18,7 +18,6 @@ export function adminNavigation(role: string | undefined, permissions: string[])
   const extraModules = [
     { labelEn: "Finance & Installments", labelAr: "المالية والأقساط", href: "/admin/finance-installments", icon: Landmark, show: manager || permissions.includes("finance.view") },
     { labelEn: "Buyer Inquiries", labelAr: "استفسارات المشترين", href: "/admin/buyer-inquiries", icon: Inbox, show: manager && process.env.NEXT_PUBLIC_SHOW_BUYER_INQUIRIES === "true" },
-    { labelEn: "Reports", labelAr: "التقارير والحملات", href: "/admin/reports", icon: BarChart3, show: true },
     { labelEn: "Audit Trail", labelAr: "سجل التدقيق", href: "/admin/audit-trail", icon: History, show: manager },
     { labelEn: "Notification Audit", labelAr: "سجل الإشعارات", href: "/admin/notification-audit", icon: Bell, show: manager },
     { labelEn: "Staff & Permissions", labelAr: "الموظفون والصلاحيات", href: "/admin/staff-permissions", icon: ShieldCheck, show: manager || permissions.includes("admins.view") },
