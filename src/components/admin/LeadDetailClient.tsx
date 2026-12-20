@@ -12,8 +12,6 @@ import {
   Building2,
   ArrowRightCircle,
   XCircle,
-  Eye,
-  EyeOff,
   UserCheck,
   AlertTriangle,
   Loader2,
@@ -101,7 +99,6 @@ export default function LeadDetailClient({
   const isAr = language === "ar";
   const router = useRouter();
 
-  const [revealPhone, setRevealPhone] = useState(false);
   const [modal, setModal] = useState<ActiveModal>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -144,10 +141,6 @@ export default function LeadDetailClient({
     admins.find((a) => a.id === lead.assignedTo)?.name.split(" (")[0] ||
     (isAr ? "غير معين" : "Unassigned");
 
-  const maskedPhone =
-    lead.phone.length >= 7
-      ? `${lead.phone.slice(0, 3)} •••• ${lead.phone.slice(-4)}`
-      : lead.phone;
 
   const matchingUnitsFirst = [...availableUnits].sort((a, b) => {
     const aMatch =
@@ -351,16 +344,8 @@ export default function LeadDetailClient({
             </span>
             <span>·</span>
             <span dir="ltr" className="font-mono font-semibold text-ink">
-              {revealPhone ? lead.phone : maskedPhone}
+              {lead.phone}
             </span>
-            <button
-              type="button"
-              onClick={() => setRevealPhone(!revealPhone)}
-              className="inline-flex items-center gap-1 text-[11px] font-bold text-[#A0801F] dark:text-[#D4AF37] hover:underline"
-            >
-              {revealPhone ? <EyeOff size={12} /> : <Eye size={12} />}
-              <span>{revealPhone ? (isAr ? "إخفاء" : "Mask") : isAr ? "إظهار الرقم" : "Show"}</span>
-            </button>
           </div>
 
           {lead.nextStep && (

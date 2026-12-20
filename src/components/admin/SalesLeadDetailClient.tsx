@@ -64,7 +64,6 @@ export default function LeadDetailClient({
 }: LeadDetailClientProps) {
   const { t, language } = useLanguage();
   const isArabic = language === "ar";
-  const [showPhone, setShowPhone] = useState(false);
   const isContactForm = lead.source === "CONTACT_FORM";
 
   // Real-time live synchronization state
@@ -296,9 +295,6 @@ export default function LeadDetailClient({
                 <div className="flex items-center justify-between mb-1">
                   <span className="text-muted font-sans text-[10px] uppercase">
                     {t.admin.primaryPhone}
-                    <button type="button" onClick={() => setShowPhone(v => !v)} className="ms-2 text-[var(--crm-accent)] font-bold cursor-pointer">
-                      {showPhone ? (isArabic ? "إخفاء" : "Hide") : (isArabic ? "إظهار" : "Show")}
-                    </button>
                   </span>
                   {duplicates.length > 0 && (
                     <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-500/10 border border-amber-500/30 text-amber-500 text-[9px] font-sans font-bold">
@@ -309,7 +305,7 @@ export default function LeadDetailClient({
                 </div>
                 <div className="text-ink font-sans font-semibold" dir="ltr">
                   <a href={`tel:${lead.phone}`} className="hover:text-[var(--crm-accent)] hover:underline">
-                    {showPhone ? lead.phone : "•••• " + lead.phone.slice(-4)}
+                    {lead.phone}
                   </a>
                 </div>
               </div>
@@ -332,7 +328,7 @@ export default function LeadDetailClient({
                     {t.admin.whatsapp}
                   </span>
                   <div className="text-ink font-sans" dir="ltr">
-                    {showPhone ? lead.whatsapp : "•••• " + lead.whatsapp.slice(-4)}
+                    {lead.whatsapp}
                   </div>
                 </div>
               )}
