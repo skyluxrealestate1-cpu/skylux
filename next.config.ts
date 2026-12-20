@@ -5,6 +5,9 @@ const nextConfig: NextConfig = {
   async redirects() {
     // Preserve bookmarks, notifications and filtered links from the original CRM.
     return [
+      ...(process.env.NEXT_PUBLIC_SHOW_BUYER_INQUIRIES === "true" ? [] : [
+        { source: "/admin/buyer-inquiries", destination: "/admin/dashboard", permanent: false },
+      ]),
       { source: "/admin", destination: "/admin/dashboard", permanent: true },
       { source: "/admin/offices", destination: "/admin/units", permanent: true },
       { source: "/admin/admins", destination: "/admin/staff-permissions", permanent: true },
