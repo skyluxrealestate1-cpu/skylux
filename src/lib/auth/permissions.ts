@@ -145,13 +145,16 @@ export async function getAdminSession() {
       const demoEmail = cookieStore.get("crm_demo_user_email")?.value;
       if (demoEmail) {
         const cleanDemoEmail = demoEmail.toLowerCase().trim();
+        if (!["admin@enterprise-demo.com", "sales@enterprise-demo.com", "operations@enterprise-demo.com"].includes(cleanDemoEmail)) {
+          return null;
+        }
         const [dbUser] = await db
           .select()
           .from(user)
           .where(eq(user.email, cleanDemoEmail))
           .limit(1);
 
-        if (dbUser) {
+        if (dbUser && dbUser.role !== "DEV_ADMIN") {
           const isDeactivated = dbUser.isActive === false;
           return {
             session: { id: `demo-session-${dbUser.id}`, userId: dbUser.id },
