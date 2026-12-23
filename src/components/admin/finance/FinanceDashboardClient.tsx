@@ -1,5 +1,6 @@
 "use client";
 
+import SkySelect from "@/components/admin/SkySelect";
 import React, { useState } from "react";
 import { useRouter } from "next/navigation";
 import {
@@ -458,7 +459,7 @@ export default function FinanceDashboardClient({ data }: { data: FinanceDashboar
                     </td>
                     <td className="py-3 px-4">
                       {inst.paymentMethod === "PDC_CHEQUE" ? (
-                        <select
+                        <SkySelect
                           value={inst.pdcStatus}
                           onChange={async (e) => {
                             await updatePdcStatusAction(
@@ -479,7 +480,7 @@ export default function FinanceDashboardClient({ data }: { data: FinanceDashboar
                           <option value="DEPOSITED">DEPOSITED</option>
                           <option value="CLEARED">CLEARED</option>
                           <option value="BOUNCED">BOUNCED</option>
-                        </select>
+                        </SkySelect>
                       ) : (
                         <span className="text-[10px] font-sans text-muted">{inst.paymentMethod}</span>
                       )}
@@ -719,21 +720,21 @@ export default function FinanceDashboardClient({ data }: { data: FinanceDashboar
               </label>
               <label className="space-y-1">
                 <span className="text-muted font-sans">{isArabic ? "الوسيط المسؤول" : "Sales Broker"}</span>
-                <select value={contractForm.brokerId} onChange={(e) => setContractForm({ ...contractForm, brokerId: Number(e.target.value) })} className="w-full px-3 py-2 rounded-xl bg-input border border-line text-ink">
+                <SkySelect value={contractForm.brokerId} onChange={(e) => setContractForm({ ...contractForm, brokerId: Number(e.target.value) })} className="w-full px-3 py-2 rounded-xl bg-input border border-line text-ink">
                   <option value={0}>Direct Sales</option>
                   {data.brokers.map((b) => (
                     <option key={b.id} value={b.id}>{b.fullName} ({b.commissionRate}%)</option>
                   ))}
-                </select>
+                </SkySelect>
               </label>
               <label className="space-y-1">
                 <span className="text-muted font-sans">{isArabic ? "خطة الأقساط" : "Payment Plan"}</span>
-                <select value={contractForm.paymentPlan} onChange={(e) => setContractForm({ ...contractForm, paymentPlan: e.target.value })} className="w-full px-3 py-2 rounded-xl bg-input border border-line text-ink">
+                <SkySelect value={contractForm.paymentPlan} onChange={(e) => setContractForm({ ...contractForm, paymentPlan: e.target.value })} className="w-full px-3 py-2 rounded-xl bg-input border border-line text-ink">
                   <option value="QUARTERLY">QUARTERLY</option>
                   <option value="MONTHLY">MONTHLY</option>
                   <option value="SEMI_ANNUAL">SEMI ANNUAL</option>
                   <option value="CASH">CASH</option>
-                </select>
+                </SkySelect>
               </label>
             </div>
             <div className="flex justify-end gap-2 pt-2">
@@ -761,21 +762,21 @@ export default function FinanceDashboardClient({ data }: { data: FinanceDashboar
               <div className="grid grid-cols-2 gap-3">
                 <label className="space-y-1">
                   <span className="text-muted font-sans">{isArabic ? "النوع" : "Type"}</span>
-                  <select value={txnForm.type} onChange={(e) => setTxnForm({ ...txnForm, type: e.target.value as "INCOME" | "EXPENSE" })} className="w-full px-3 py-2 rounded-xl bg-input border border-line text-ink">
+                  <SkySelect value={txnForm.type} onChange={(e) => setTxnForm({ ...txnForm, type: e.target.value as "INCOME" | "EXPENSE" })} className="w-full px-3 py-2 rounded-xl bg-input border border-line text-ink">
                     <option value="EXPENSE">EXPENSE</option>
                     <option value="INCOME">INCOME</option>
-                  </select>
+                  </SkySelect>
                 </label>
                 <label className="space-y-1">
                   <span className="text-muted font-sans">{isArabic ? "البند" : "Category"}</span>
-                  <select value={txnForm.category} onChange={(e) => setTxnForm({ ...txnForm, category: e.target.value })} className="w-full px-3 py-2 rounded-xl bg-input border border-line text-ink">
+                  <SkySelect value={txnForm.category} onChange={(e) => setTxnForm({ ...txnForm, category: e.target.value })} className="w-full px-3 py-2 rounded-xl bg-input border border-line text-ink">
                     <option value="MARKETING_ADS">MARKETING ADS</option>
                     <option value="PROPERTY_PORTALS">PROPERTY PORTALS</option>
                     <option value="OFFICE_OPERATIONS">OFFICE OPERATIONS</option>
                     <option value="LEGAL_FEES">LEGAL FEES</option>
                     <option value="BROKERAGE_FEE">BROKERAGE FEE</option>
                     <option value="COMMISSION_PAYOUT">COMMISSION PAYOUT</option>
-                  </select>
+                  </SkySelect>
                 </label>
               </div>
               <label className="block space-y-1">

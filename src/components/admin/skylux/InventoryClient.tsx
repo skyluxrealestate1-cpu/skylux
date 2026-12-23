@@ -1,5 +1,6 @@
 "use client";
 
+import SkySelect from "@/components/admin/SkySelect";
 import React, { useState, useRef } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -362,7 +363,7 @@ export default function InventoryClient({ data }: InventoryClientProps) {
       {/* Filters Bar */}
       {filtersOpen && (
         <div className="p-4 rounded-2xl bg-surface border border-line shadow-sm grid grid-cols-1 sm:grid-cols-4 gap-3">
-          <select
+          <SkySelect
             value={areaFilter}
             onChange={(e) => setAreaFilter(e.target.value)}
             className="field-input !py-2 !text-xs"
@@ -371,9 +372,9 @@ export default function InventoryClient({ data }: InventoryClientProps) {
             <option value="Madinaty">Madinaty</option>
             <option value="Future City">Future City</option>
             <option value="Wesal">Wesal</option>
-          </select>
+          </SkySelect>
 
-          <select
+          <SkySelect
             value={typeFilter}
             onChange={(e) => setTypeFilter(e.target.value)}
             className="field-input !py-2 !text-xs"
@@ -383,9 +384,9 @@ export default function InventoryClient({ data }: InventoryClientProps) {
             <option value="Garden">Garden unit</option>
             <option value="Villa">Villa</option>
             <option value="Townhouse">Townhouse</option>
-          </select>
+          </SkySelect>
 
-          <select
+          <SkySelect
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
             className="field-input !py-2 !text-xs"
@@ -394,7 +395,7 @@ export default function InventoryClient({ data }: InventoryClientProps) {
             <option value="AVAILABLE">Available</option>
             <option value="RESERVED">Reserved</option>
             <option value="SOLD">Sold</option>
-          </select>
+          </SkySelect>
 
           <input
             type="number"
@@ -644,20 +645,20 @@ export default function InventoryClient({ data }: InventoryClientProps) {
               </div>
               <div>
                 <label className="block text-xs font-semibold text-muted mb-1">Area</label>
-                <select value={uArea} onChange={(e) => setUArea(e.target.value)} className="field-input !py-2">
+                <SkySelect value={uArea} onChange={(e) => setUArea(e.target.value)} className="field-input !py-2">
                   <option value="Madinaty">Madinaty</option>
                   <option value="Future City">Future City</option>
                   <option value="Wesal">Wesal</option>
-                </select>
+                </SkySelect>
               </div>
               <div>
                 <label className="block text-xs font-semibold text-muted mb-1">Type</label>
-                <select value={uType} onChange={(e) => setUType(e.target.value)} className="field-input !py-2">
+                <SkySelect value={uType} onChange={(e) => setUType(e.target.value)} className="field-input !py-2">
                   <option value="Apartment">Apartment</option>
                   <option value="Garden unit">Garden unit</option>
                   <option value="Villa">Villa</option>
                   <option value="Townhouse">Townhouse</option>
-                </select>
+                </SkySelect>
               </div>
               <div>
                 <label className="block text-xs font-semibold text-muted mb-1">Size (m²)</label>
@@ -726,7 +727,7 @@ export default function InventoryClient({ data }: InventoryClientProps) {
             <h3 className="font-serif-lux text-2xl font-bold text-ink">
               Share {selectedUnit.displayTitle} on WhatsApp
             </h3>
-            <select
+            <SkySelect
               value={pickedLeadId}
               onChange={(e) => setPickedLeadId(Number(e.target.value))}
               className="field-input !py-2.5"
@@ -736,7 +737,7 @@ export default function InventoryClient({ data }: InventoryClientProps) {
                   {l.name} ({l.area})
                 </option>
               ))}
-            </select>
+            </SkySelect>
             <div className="flex justify-end gap-2">
               <button onClick={() => setShareOpen(false)} className="px-4 py-2 rounded-xl bg-chip text-xs font-semibold">
                 Cancel
@@ -761,7 +762,7 @@ export default function InventoryClient({ data }: InventoryClientProps) {
             </p>
             <div>
               <label className="block text-xs font-semibold text-muted mb-1">Buyer</label>
-              <select
+              <SkySelect
                 value={pickedLeadId}
                 onChange={(e) => setPickedLeadId(Number(e.target.value))}
                 className="field-input !py-2.5"
@@ -771,7 +772,7 @@ export default function InventoryClient({ data }: InventoryClientProps) {
                     {l.name} ({l.area})
                   </option>
                 ))}
-              </select>
+              </SkySelect>
             </div>
             <div>
               <label className="block text-xs font-semibold text-muted mb-1">Reservation amount (EGP)</label>

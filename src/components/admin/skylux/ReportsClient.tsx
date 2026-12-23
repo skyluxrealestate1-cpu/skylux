@@ -1,5 +1,6 @@
 "use client";
 
+import SkySelect from "@/components/admin/SkySelect";
 import SalesPerformance from "../analytics/SalesPerformance";
 import React, { useState } from "react";
 import Link from "next/link";
@@ -112,7 +113,7 @@ export default function ReportsClient({
 
         <div className="flex flex-wrap items-center gap-2.5">
           {/* 1 This month ▾ */}
-          <select
+          <SkySelect
             value={period}
             onChange={(e) => updateFilter({ period: e.target.value })}
             className="px-3.5 py-2 rounded-xl bg-surface border border-line text-xs font-bold text-ink shadow-sm"
@@ -120,10 +121,10 @@ export default function ReportsClient({
             <option value="month">{isAr ? "هذا الشهر" : "This month"}</option>
             <option value="quarter">{isAr ? "الربع الحالي" : "This quarter"}</option>
             <option value="all">{isAr ? "كل الفترات" : "All time"}</option>
-          </select>
+          </SkySelect>
 
           {/* 2 Source ▾ */}
-          <select
+          <SkySelect
             value={source}
             onChange={(e) => updateFilter({ source: e.target.value })}
             className="px-3.5 py-2 rounded-xl bg-surface border border-line text-xs font-bold text-ink shadow-sm"
@@ -133,11 +134,11 @@ export default function ReportsClient({
             <option value="WEBSITE">Website</option>
             <option value="WHATSAPP">WhatsApp</option>
             <option value="PHONE_CALL">Phone calls</option>
-          </select>
+          </SkySelect>
 
           {/* 3 Agent ▾ */}
           {isManager && (
-            <select
+            <SkySelect
               value={agentId}
               onChange={(e) => updateFilter({ agentId: e.target.value })}
               className="px-3.5 py-2 rounded-xl bg-surface border border-line text-xs font-bold text-ink shadow-sm"
@@ -148,7 +149,7 @@ export default function ReportsClient({
                   {ag.name}
                 </option>
               ))}
-            </select>
+            </SkySelect>
           )}
 
           {/* 4 Export (Managers only) */}

@@ -1,5 +1,6 @@
 "use client";
 
+import SkySelect from "@/components/admin/SkySelect";
 import React, { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -411,7 +412,7 @@ export default function TasksClient({ data, isManager }: TasksClientProps) {
             {modal === "ADD" && (
               <form onSubmit={handleCreateTask} className="space-y-4">
                 <h3 className="font-serif-lux text-2xl font-bold text-ink">+ Add task linked to lead</h3>
-                <select
+                <SkySelect
                   value={newLeadId}
                   onChange={(e) => setNewLeadId(Number(e.target.value))}
                   className="field-input !py-2"
@@ -421,8 +422,8 @@ export default function TasksClient({ data, isManager }: TasksClientProps) {
                       {l.name} ({l.area})
                     </option>
                   ))}
-                </select>
-                <select
+                </SkySelect>
+                <SkySelect
                   value={newType}
                   onChange={(e) => setNewType(e.target.value as "CALL" | "SITE_VISIT" | "WHATSAPP")}
                   className="field-input !py-2"
@@ -430,7 +431,7 @@ export default function TasksClient({ data, isManager }: TasksClientProps) {
                   <option value="CALL">Phone Call</option>
                   <option value="SITE_VISIT">Site Visit</option>
                   <option value="WHATSAPP">WhatsApp Follow-up</option>
-                </select>
+                </SkySelect>
                 <input
                   type="text"
                   value={newTitle}

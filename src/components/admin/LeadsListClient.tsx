@@ -1,5 +1,6 @@
 "use client";
 
+import SkySelect from "@/components/admin/SkySelect";
 import React, { useState, useRef } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -345,7 +346,7 @@ export default function LeadsListClient({
       {/* Collapsible Filter Drawer */}
       {filtersOpen && (
         <div className="p-4 rounded-2xl bg-surface border border-line shadow-sm grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
-          <select
+          <SkySelect
             value={initialSource}
             onChange={(e) => applyFilterParams({ source: e.target.value, page: "1" })}
             className="field-input !py-2 !text-xs"
@@ -356,9 +357,9 @@ export default function LeadsListClient({
             <option value="WHATSAPP">WhatsApp</option>
             <option value="PHONE_CALL">Phone call</option>
             <option value="WALK_IN">Walk-in</option>
-          </select>
+          </SkySelect>
 
-          <select
+          <SkySelect
             value={initialArea}
             onChange={(e) => applyFilterParams({ area: e.target.value, page: "1" })}
             className="field-input !py-2 !text-xs"
@@ -368,9 +369,9 @@ export default function LeadsListClient({
             <option value="Future City">Future City</option>
             <option value="Wesal">Wesal</option>
             <option value="New Cairo">New Cairo</option>
-          </select>
+          </SkySelect>
 
-          <select
+          <SkySelect
             value={initialStatus}
             onChange={(e) => applyFilterParams({ status: e.target.value, page: "1" })}
             className="field-input !py-2 !text-xs"
@@ -381,10 +382,10 @@ export default function LeadsListClient({
                 {st.numberLabel}. {isAr ? st.labelAr : st.labelEn}
               </option>
             ))}
-          </select>
+          </SkySelect>
 
           {isSuperAdmin && (
-            <select
+            <SkySelect
               value={initialAssignedTo}
               onChange={(e) => applyFilterParams({ assignedTo: e.target.value, page: "1" })}
               className="field-input !py-2 !text-xs"
@@ -395,11 +396,11 @@ export default function LeadsListClient({
                   {ag.name}
                 </option>
               ))}
-            </select>
+            </SkySelect>
           )}
 
           <div className="flex items-center gap-2">
-            <select
+            <SkySelect
               value={initialFollowUp}
               onChange={(e) => applyFilterParams({ followUp: e.target.value, page: "1" })}
               className="field-input !py-2 !text-xs flex-1"
@@ -407,7 +408,7 @@ export default function LeadsListClient({
               <option value="">{isAr ? "كل المتابعات" : "All follow-ups"}</option>
               <option value="OVERDUE">{isAr ? "متأخرة (Late)" : "Late follow-ups"}</option>
               <option value="TODAY">{isAr ? "مستحقة اليوم" : "Due today"}</option>
-            </select>
+            </SkySelect>
             <button
               type="button"
               onClick={() => router.push("/admin/buyer-workspace")}
@@ -638,7 +639,7 @@ export default function LeadsListClient({
                 ? `Assigning ${selectedLead.name}`
                 : "Select a lead first"}
             </p>
-            <select
+            <SkySelect
               value={targetAgentId}
               onChange={(e) => setTargetAgentId(e.target.value)}
               className="field-input !py-2.5"
@@ -649,7 +650,7 @@ export default function LeadsListClient({
                   {ag.name}
                 </option>
               ))}
-            </select>
+            </SkySelect>
             <div className="flex justify-end gap-2 pt-2">
               <button
                 type="button"

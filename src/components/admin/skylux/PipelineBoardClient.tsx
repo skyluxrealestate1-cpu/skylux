@@ -1,5 +1,6 @@
 "use client";
 
+import SkySelect from "@/components/admin/SkySelect";
 import React, { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -154,7 +155,7 @@ export default function PipelineBoardClient({
 
           {/* 1 Agent: All ▾ */}
           {isManager && (
-            <select
+            <SkySelect
               value={agentFilter}
               onChange={(e) => setAgentFilter(e.target.value)}
               className="px-3.5 py-2 rounded-xl bg-surface border border-line text-xs font-bold text-ink shadow-sm"
@@ -165,11 +166,11 @@ export default function PipelineBoardClient({
                   {isAr ? `المستشار: ${ag.name}` : `Agent: ${ag.name}`}
                 </option>
               ))}
-            </select>
+            </SkySelect>
           )}
 
           {/* 2 Area: All ▾ */}
-          <select
+          <SkySelect
             value={areaFilter}
             onChange={(e) => setAreaFilter(e.target.value)}
             className="px-3.5 py-2 rounded-xl bg-surface border border-line text-xs font-bold text-ink shadow-sm"
@@ -179,7 +180,7 @@ export default function PipelineBoardClient({
             <option value="Future City">Future City</option>
             <option value="Wesal">Wesal</option>
             <option value="New Cairo">New Cairo</option>
-          </select>
+          </SkySelect>
 
           {/* 3 + Deal */}
           <button
@@ -327,7 +328,7 @@ export default function PipelineBoardClient({
                 ? "لا يمكن نقل البطاقة إلى مفقود بدون تحديد السبب."
                 : "A lead can only be closed as lost with a required reason."}
             </p>
-            <select
+            <SkySelect
               value={lostReason}
               onChange={(e) => setLostReason(e.target.value)}
               className="field-input !py-2.5"
@@ -340,7 +341,7 @@ export default function PipelineBoardClient({
                   </option>
                 );
               })}
-            </select>
+            </SkySelect>
             <div className="flex justify-end gap-2">
               <button
                 onClick={() => setPendingLostLead(null)}
@@ -374,7 +375,7 @@ export default function PipelineBoardClient({
               <label className="block text-xs font-semibold text-muted mb-1">
                 {isAr ? "المشتري" : "Buyer lead"}
               </label>
-              <select
+              <SkySelect
                 value={dealLeadId}
                 onChange={(e) => setDealLeadId(Number(e.target.value))}
                 className="field-input !py-2.5"
@@ -384,14 +385,14 @@ export default function PipelineBoardClient({
                     {l.name} ({l.area})
                   </option>
                 ))}
-              </select>
+              </SkySelect>
             </div>
 
             <div>
               <label className="block text-xs font-semibold text-muted mb-1">
                 {isAr ? "الوحدة المتاحة" : "Available unit"}
               </label>
-              <select
+              <SkySelect
                 value={dealUnitId}
                 onChange={(e) => setDealUnitId(Number(e.target.value))}
                 className="field-input !py-2.5"
@@ -401,7 +402,7 @@ export default function PipelineBoardClient({
                     {u.title} · {u.areaName} ({formatEgpShort(u.price)})
                   </option>
                 ))}
-              </select>
+              </SkySelect>
             </div>
 
             <div className="grid grid-cols-2 gap-3">
@@ -409,14 +410,14 @@ export default function PipelineBoardClient({
                 <label className="block text-xs font-semibold text-muted mb-1">
                   {isAr ? "مرحلة الصفقة" : "Initial stage"}
                 </label>
-                <select
+                <SkySelect
                   value={dealStage}
                   onChange={(e) => setDealStage(e.target.value as "OFFER_EOI" | "RESERVED")}
                   className="field-input !py-2.5"
                 >
                   <option value="OFFER_EOI">5. Offer / EOI</option>
                   <option value="RESERVED">6. Reserved</option>
-                </select>
+                </SkySelect>
               </div>
               <div>
                 <label className="block text-xs font-semibold text-muted mb-1">

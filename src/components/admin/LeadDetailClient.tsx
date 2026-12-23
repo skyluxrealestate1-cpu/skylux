@@ -1,5 +1,6 @@
 "use client";
 
+import SkySelect from "@/components/admin/SkySelect";
 import React, { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -785,7 +786,7 @@ export default function LeadDetailClient({
                   <label className="block text-xs font-semibold text-muted mb-1">
                     {isAr ? "المرحلة المستهدفة" : "Target sales stage"}
                   </label>
-                  <select
+                  <SkySelect
                     value={targetStage}
                     onChange={(e) => setTargetStage(e.target.value as SkyLuxStage)}
                     className="field-input !py-2.5"
@@ -795,7 +796,7 @@ export default function LeadDetailClient({
                         {st.numberLabel}. {isAr ? st.labelAr : st.labelEn}
                       </option>
                     ))}
-                  </select>
+                  </SkySelect>
                   <p className="text-[11px] text-[#A0801F] dark:text-[#D4AF37] mt-1 font-medium">
                     {isAr
                       ? `المطلوب: ${getSkyLuxStageDef(targetStage).neededToMoveOnAr}`
@@ -855,7 +856,7 @@ export default function LeadDetailClient({
                     <label className="block text-xs font-semibold text-muted">
                       {isAr ? "الوحدة المختارة" : "Selected unit"}
                     </label>
-                    <select
+                    <SkySelect
                       value={selectedUnitId}
                       onChange={(e) => setSelectedUnitId(Number(e.target.value))}
                       className="field-input !py-2"
@@ -865,7 +866,7 @@ export default function LeadDetailClient({
                           {u.displayTitle} ({u.areaName}) — {formatEgpShort(u.priceNum)}
                         </option>
                       ))}
-                    </select>
+                    </SkySelect>
                     <div>
                       <label className="block text-xs font-semibold text-muted mb-1">
                         {targetStage === "OFFER_EOI"
@@ -1013,7 +1014,7 @@ export default function LeadDetailClient({
                 <h3 className="font-serif-lux text-2xl font-bold text-ink">
                   {isAr ? "تغيير المستشار المسؤول" : "Reassign buyer"}
                 </h3>
-                <select
+                <SkySelect
                   value={reassignAgentId}
                   onChange={(e) => setReassignAgentId(e.target.value)}
                   className="field-input !py-2.5"
@@ -1025,7 +1026,7 @@ export default function LeadDetailClient({
                         {a.name}
                       </option>
                     ))}
-                </select>
+                </SkySelect>
                 <div className="flex justify-end gap-2">
                   <button onClick={() => setModal(null)} className="px-4 py-2 rounded-xl bg-chip text-xs font-semibold">
                     {isAr ? "إلغاء" : "Cancel"}

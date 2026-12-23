@@ -1,5 +1,6 @@
 "use client";
 
+import SkySelect from "@/components/admin/SkySelect";
 import React, { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -188,7 +189,7 @@ export default function NewLeadModal({
               <label className="block text-xs font-semibold text-muted mb-1">
                 {isAr ? "المنطقة المطلوبة" : "Area"}
               </label>
-              <select
+              <SkySelect
                 value={area}
                 onChange={(e) => setArea(e.target.value)}
                 className="field-input !py-2.5"
@@ -198,14 +199,14 @@ export default function NewLeadModal({
                     {a}
                   </option>
                 ))}
-              </select>
+              </SkySelect>
             </div>
 
             <div>
               <label className="block text-xs font-semibold text-muted mb-1">
                 {isAr ? "المصدر" : "Source"}
               </label>
-              <select
+              <SkySelect
                 value={source}
                 onChange={(e) => setSource(e.target.value)}
                 className="field-input !py-2.5"
@@ -215,14 +216,14 @@ export default function NewLeadModal({
                     {isAr ? s.labelAr : s.labelEn}
                   </option>
                 ))}
-              </select>
+              </SkySelect>
             </div>
 
             <div>
               <label className="block text-xs font-semibold text-muted mb-1">
                 {isAr ? "نوع الوحدة" : "Unit type"}
               </label>
-              <select
+              <SkySelect
                 value={unitType}
                 onChange={(e) => setUnitType(e.target.value)}
                 className="field-input !py-2.5"
@@ -232,7 +233,7 @@ export default function NewLeadModal({
                     {u}
                   </option>
                 ))}
-              </select>
+              </SkySelect>
             </div>
 
             <div>
@@ -268,7 +269,7 @@ export default function NewLeadModal({
                 <label className="block text-xs font-semibold text-muted mb-1">
                   {isAr ? "المستشار المسؤول" : "Owner (Auto round-robin if blank)"}
                 </label>
-                <select
+                <SkySelect
                   value={assignedTo}
                   onChange={(e) => setAssignedTo(e.target.value)}
                   className="field-input !py-2.5"
@@ -281,7 +282,7 @@ export default function NewLeadModal({
                       {ag.name}
                     </option>
                   ))}
-                </select>
+                </SkySelect>
               </div>
             )}
           </div>

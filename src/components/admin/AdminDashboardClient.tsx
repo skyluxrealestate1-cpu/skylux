@@ -1,5 +1,6 @@
 "use client";
 
+import SkySelect from "@/components/admin/SkySelect";
 import React, { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -130,7 +131,7 @@ export default function AdminDashboardClient({
 
         <div className="flex items-center gap-3">
           {/* 1 Today ▾ */}
-          <select
+          <SkySelect
             value={period}
             onChange={(e) => router.push(`/admin/team-overview?period=${e.target.value}`)}
             className="px-4 py-2.5 rounded-xl bg-surface border border-line text-xs font-bold text-ink cursor-pointer shadow-sm focus:outline-none focus:border-[#D4AF37]"
@@ -140,7 +141,7 @@ export default function AdminDashboardClient({
                 {isAr ? opt.labelAr : opt.labelEn}
               </option>
             ))}
-          </select>
+          </SkySelect>
 
           {/* 2 + New lead */}
           <button

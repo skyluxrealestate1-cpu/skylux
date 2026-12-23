@@ -1,5 +1,6 @@
 "use client";
 
+import SkySelect from "@/components/admin/SkySelect";
 import React, { useState } from "react";
 import Link from "next/link";
 import {
@@ -209,7 +210,7 @@ export default function NotificationAuditClient({ logs }: NotificationAuditClien
 
         {/* Status Filter */}
         <div className="flex items-center gap-1.5 shrink-0 self-end md:self-auto">
-          <select
+          <SkySelect
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
             className="bg-chip border border-line rounded-xl px-2.5 py-1.5 text-xs text-ink font-sans focus:outline-none focus:border-[#D4AF37]"
@@ -218,7 +219,7 @@ export default function NotificationAuditClient({ logs }: NotificationAuditClien
             <option value="UNREAD">{isArabic ? "غير مقروء فقط" : "Unread Only"}</option>
             <option value="READ">{isArabic ? "مقروء فقط" : "Read Only"}</option>
             <option value="DELETED">{isArabic ? "محذوف من الجرس" : "Dismissed Only"}</option>
-          </select>
+          </SkySelect>
         </div>
       </div>
 

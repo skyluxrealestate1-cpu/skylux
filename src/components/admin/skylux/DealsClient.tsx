@@ -1,5 +1,6 @@
 "use client";
 
+import SkySelect from "@/components/admin/SkySelect";
 import React, { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -542,7 +543,7 @@ export default function DealsClient({ data, isManager }: DealsClientProps) {
             {modal === "UPLOAD_DOC" && (
               <form onSubmit={handleSaveDoc} className="space-y-4">
                 <h3 className="font-serif-lux text-2xl font-bold text-ink">Upload deal document</h3>
-                <select
+                <SkySelect
                   value={docType}
                   onChange={(e) =>
                     setDocType(
@@ -559,7 +560,7 @@ export default function DealsClient({ data, isManager }: DealsClientProps) {
                   <option value="RESERVATION_RECEIPT">Reservation Receipt</option>
                   <option value="SIGNED_CONTRACT">Signed Developer Contract</option>
                   <option value="COMMISSION_INVOICE">Commission Claim Invoice</option>
-                </select>
+                </SkySelect>
                 <input
                   type="text"
                   value={docName}
@@ -582,7 +583,7 @@ export default function DealsClient({ data, isManager }: DealsClientProps) {
             {modal === "PAYMENT" && (
               <form onSubmit={handleSavePayment} className="space-y-4">
                 <h3 className="font-serif-lux text-2xl font-bold text-ink">Record buyer payment</h3>
-                <select
+                <SkySelect
                   value={payKind}
                   onChange={(e) =>
                     setPayKind(
@@ -599,7 +600,7 @@ export default function DealsClient({ data, isManager }: DealsClientProps) {
                   <option value="RESERVATION">Developer Reservation Payment</option>
                   <option value="CONTRACT_DOWNPAYMENT">Contract Down Payment</option>
                   <option value="INSTALLMENT">Installment Collection</option>
-                </select>
+                </SkySelect>
                 <input
                   type="number"
                   value={payAmount}
@@ -613,7 +614,7 @@ export default function DealsClient({ data, isManager }: DealsClientProps) {
                   onChange={(e) => setPayDate(e.target.value)}
                   className="field-input !py-2"
                 />
-                <select
+                <SkySelect
                   value={payMethod}
                   onChange={(e) => setPayMethod(e.target.value)}
                   className="field-input !py-2"
@@ -621,7 +622,7 @@ export default function DealsClient({ data, isManager }: DealsClientProps) {
                   <option value="BANK_TRANSFER">Bank Transfer</option>
                   <option value="PDC_CHEQUE">PDC Cheque</option>
                   <option value="INSTAPAY">Instapay</option>
-                </select>
+                </SkySelect>
                 <div className="flex justify-end gap-2">
                   <button type="button" onClick={() => setModal(null)} className="px-4 py-2 rounded-xl bg-chip text-xs font-semibold">
                     Cancel
@@ -724,7 +725,7 @@ export default function DealsClient({ data, isManager }: DealsClientProps) {
             {modal === "NEW_DEAL" && (
               <form onSubmit={handleNewDeal} className="space-y-4">
                 <h3 className="font-serif-lux text-2xl font-bold text-ink">+ Open new deal</h3>
-                <select
+                <SkySelect
                   value={newLeadId}
                   onChange={(e) => setNewLeadId(Number(e.target.value))}
                   className="field-input !py-2"
@@ -734,8 +735,8 @@ export default function DealsClient({ data, isManager }: DealsClientProps) {
                       {l.name} ({l.area})
                     </option>
                   ))}
-                </select>
-                <select
+                </SkySelect>
+                <SkySelect
                   value={newUnitId}
                   onChange={(e) => setNewUnitId(Number(e.target.value))}
                   className="field-input !py-2"
@@ -745,7 +746,7 @@ export default function DealsClient({ data, isManager }: DealsClientProps) {
                       {u.title} · {u.areaName} ({formatEgpShort(u.price)})
                     </option>
                   ))}
-                </select>
+                </SkySelect>
                 <input
                   type="number"
                   value={newEoi}

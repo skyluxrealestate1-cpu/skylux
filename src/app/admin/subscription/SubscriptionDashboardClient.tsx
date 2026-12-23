@@ -1,5 +1,6 @@
 "use client";
 
+import SkySelect from "@/components/admin/SkySelect";
 import React, { useState, useTransition } from "react";
 import {
   Lock,
@@ -456,7 +457,7 @@ export default function SubscriptionDashboardClient({ initialConfig }: Props) {
 
               <div className="col-span-1 flex flex-col gap-1.5">
                 <label className="text-xs text-muted font-sans">Currency:</label>
-                <select
+                <SkySelect
                   value={currency}
                   onChange={(e) => setCurrency(e.target.value)}
                   className="w-full bg-elevated border border-line rounded-xl px-3 py-2.5 text-xs font-sans text-ink focus:outline-none focus:border-[#D4AF37] transition-colors"
@@ -466,7 +467,7 @@ export default function SubscriptionDashboardClient({ initialConfig }: Props) {
                   <option value="SAR">SAR (ر.س)</option>
                   <option value="AED">AED (د.إ)</option>
                   <option value="EUR">EUR (€)</option>
-                </select>
+                </SkySelect>
               </div>
             </div>
 
@@ -500,7 +501,7 @@ export default function SubscriptionDashboardClient({ initialConfig }: Props) {
                 <span>Select & Add Architecture Reasons:</span>
               </label>
               <div className="flex items-center gap-2">
-                <select
+                <SkySelect
                   onChange={(e) => {
                     const selected = PRESET_REASON_OPTIONS.find((p) => p.category === e.target.value);
                     if (selected) {
@@ -519,7 +520,7 @@ export default function SubscriptionDashboardClient({ initialConfig }: Props) {
                       {opt.labelEn}
                     </option>
                   ))}
-                </select>
+                </SkySelect>
               </div>
             </div>
 

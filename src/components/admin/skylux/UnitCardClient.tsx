@@ -1,5 +1,6 @@
 "use client";
 
+import SkySelect from "@/components/admin/SkySelect";
 import React, { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -347,7 +348,7 @@ export default function UnitCardClient({ data, isManager }: UnitCardClientProps)
               {isAr ? "اختر المشتري لإرسال بطاقة الوحدة:" : "Choose buyer to send unit photos, price & plan:"}
             </h4>
             <div className="flex flex-wrap items-center gap-2.5">
-              <select
+              <SkySelect
                 value={pickedLeadId}
                 onChange={(e) => setPickedLeadId(Number(e.target.value))}
                 className="field-input !py-2 !text-xs max-w-xs"
@@ -357,7 +358,7 @@ export default function UnitCardClient({ data, isManager }: UnitCardClientProps)
                     {l.name} ({l.area} · {l.budgetLabel})
                   </option>
                 ))}
-              </select>
+              </SkySelect>
               <button
                 disabled={busy}
                 onClick={() => handleSendToBuyer(pickedLeadId)}
@@ -480,7 +481,7 @@ export default function UnitCardClient({ data, isManager }: UnitCardClientProps)
               </div>
               <div>
                 <label className="block text-xs font-semibold text-muted mb-1">Status</label>
-                <select
+                <SkySelect
                   value={newStatus}
                   onChange={(e) =>
                     setNewStatus(e.target.value as "AVAILABLE" | "RESERVED" | "SOLD")
@@ -490,7 +491,7 @@ export default function UnitCardClient({ data, isManager }: UnitCardClientProps)
                   <option value="AVAILABLE">Available</option>
                   <option value="RESERVED">Reserved</option>
                   <option value="SOLD">Sold</option>
-                </select>
+                </SkySelect>
               </div>
               <div>
                 <label className="block text-xs font-semibold text-muted mb-1">Payment plan</label>

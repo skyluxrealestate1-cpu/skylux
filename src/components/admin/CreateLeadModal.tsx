@@ -1,5 +1,6 @@
 "use client";
 
+import SkySelect from "@/components/admin/SkySelect";
 import React, { useState, useEffect, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import {
@@ -428,7 +429,7 @@ export default function CreateLeadModal({ isOpen, onClose }: CreateLeadModalProp
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <FieldWrapper label={isArabic ? "القطاع *" : "Industry *"}>
                   <div className="relative">
-                    <select
+                    <SkySelect
                       required
                       value={form.industry}
                       onChange={(e) => set("industry", e.target.value)}
@@ -440,17 +441,13 @@ export default function CreateLeadModal({ isOpen, onClose }: CreateLeadModalProp
                           {isArabic ? ind.labelAr : ind.labelEn}
                         </option>
                       ))}
-                    </select>
-                    <ChevronDown
-                      size={13}
-                      className="absolute rtl:left-3 ltr:right-3 top-1/2 -translate-y-1/2 text-muted pointer-events-none"
-                    />
+                    </SkySelect>
                   </div>
                 </FieldWrapper>
 
                 <FieldWrapper label={isArabic ? "نوع النشاط *" : "Business Type *"}>
                   <div className="relative">
-                    <select
+                    <SkySelect
                       required
                       value={form.businessType}
                       onChange={(e) => set("businessType", e.target.value)}
@@ -462,11 +459,7 @@ export default function CreateLeadModal({ isOpen, onClose }: CreateLeadModalProp
                           {isArabic ? bt.labelAr : bt.labelEn}
                         </option>
                       ))}
-                    </select>
-                    <ChevronDown
-                      size={13}
-                      className="absolute rtl:left-3 ltr:right-3 top-1/2 -translate-y-1/2 text-muted pointer-events-none"
-                    />
+                    </SkySelect>
                   </div>
                 </FieldWrapper>
               </div>
@@ -480,7 +473,7 @@ export default function CreateLeadModal({ isOpen, onClose }: CreateLeadModalProp
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <FieldWrapper label={isArabic ? "الأولوية" : "Priority"}>
                   <div className="relative">
-                    <select
+                    <SkySelect
                       value={form.priority}
                       onChange={(e) => set("priority", e.target.value)}
                       className={`${inputClass} appearance-none rtl:pl-8 rtl:pr-3 ltr:pr-8 ltr:pl-3`}
@@ -495,17 +488,13 @@ export default function CreateLeadModal({ isOpen, onClose }: CreateLeadModalProp
                           {l}
                         </option>
                       ))}
-                    </select>
-                    <ChevronDown
-                      size={13}
-                      className="absolute rtl:left-3 ltr:right-3 top-1/2 -translate-y-1/2 text-muted pointer-events-none"
-                    />
+                    </SkySelect>
                   </div>
                 </FieldWrapper>
 
                 <FieldWrapper label={isArabic ? "الحالة" : "Status"}>
                   <div className="relative">
-                    <select
+                    <SkySelect
                       value={form.status}
                       onChange={(e) => set("status", e.target.value)}
                       className={`${inputClass} appearance-none rtl:pl-8 rtl:pr-3 ltr:pr-8 ltr:pl-3`}
@@ -519,11 +508,7 @@ export default function CreateLeadModal({ isOpen, onClose }: CreateLeadModalProp
                           {l}
                         </option>
                       ))}
-                    </select>
-                    <ChevronDown
-                      size={13}
-                      className="absolute rtl:left-3 ltr:right-3 top-1/2 -translate-y-1/2 text-muted pointer-events-none"
-                    />
+                    </SkySelect>
                   </div>
                 </FieldWrapper>
               </div>
@@ -568,7 +553,7 @@ export default function CreateLeadModal({ isOpen, onClose }: CreateLeadModalProp
               />
               <FieldWrapper label={isArabic ? "حجم المساحة المطلوبة" : "Space Scale"}>
                 <div className="relative">
-                  <select
+                  <SkySelect
                     value={form.spaceRequirement}
                     onChange={(e) => set("spaceRequirement", e.target.value)}
                     className={`${inputClass} appearance-none rtl:pl-8 rtl:pr-3 ltr:pr-8 ltr:pl-3`}
@@ -581,11 +566,7 @@ export default function CreateLeadModal({ isOpen, onClose }: CreateLeadModalProp
                         {isArabic ? o.labelAr : o.labelEn}
                       </option>
                     ))}
-                  </select>
-                  <ChevronDown
-                    size={13}
-                    className="absolute rtl:left-3 ltr:right-3 top-1/2 -translate-y-1/2 text-muted pointer-events-none"
-                  />
+                  </SkySelect>
                 </div>
               </FieldWrapper>
               <FieldWrapper label={isArabic ? "ملاحظات المساحة" : "Specific Workspace Notes"}>

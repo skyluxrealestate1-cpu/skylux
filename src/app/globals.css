@@ -854,3 +854,28 @@ html.light .whatsapp-speech-bubble .whatsapp-dismiss-btn {
   color: #14213d !important;
 }
 
+
+/* Shared combobox and portaled menu */
+button.sky-select {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .75rem;
+  max-width: 100%;
+  min-width: 0;
+  text-align: start;
+  cursor: pointer;
+  background-image: none;
+  transition: border-color .16s, box-shadow .16s;
+}
+button.sky-select:hover, button.sky-select:focus-visible, button.sky-select[aria-expanded=true] {
+  outline: none;
+  border-color: var(--gold-500);
+  box-shadow: 0 0 0 3px var(--brand-soft);
+}
+button.sky-select:disabled { opacity: .55; cursor: not-allowed; }
+.sky-options { background: var(--bg-elevated); border-color: color-mix(in srgb, var(--gold-500) 40%, var(--bg-elevated)); }
+.sky-options [role=option] { cursor: pointer; line-height: 1.55; overflow-wrap: anywhere; }
+.sky-options [role=option]:hover, .sky-options [data-active=true] { background: var(--brand-soft); }
+.sky-options [aria-selected=true] { color: var(--navy-900); background: var(--gold-500); font-weight: 800; }
+.sky-options [aria-disabled=true] { opacity: .5; cursor: not-allowed; }

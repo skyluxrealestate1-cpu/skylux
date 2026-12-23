@@ -1,5 +1,6 @@
 "use client";
 
+import SkySelect from "@/components/admin/SkySelect";
 import React, { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import * as XLSX from "xlsx";
@@ -753,7 +754,7 @@ export default function HrPayrollClient({
                   </button>
                 </div>
 
-                <select
+                <SkySelect
                   value={attStatusFilter}
                   onChange={(e) => setAttStatusFilter(e.target.value)}
                   className="px-2.5 py-1.5 rounded-lg bg-input border border-line text-xs font-sans text-ink"
@@ -764,7 +765,7 @@ export default function HrPayrollClient({
                   <option value="SITE_VISIT">SITE VISIT</option>
                   <option value="LATE">LATE</option>
                   <option value="ABSENT">ABSENT</option>
-                </select>
+                </SkySelect>
               </div>
 
               <div className="overflow-x-auto">
@@ -1096,11 +1097,11 @@ export default function HrPayrollClient({
               </label>
               <label className="space-y-1">
                 <span className="text-muted font-sans">{isArabic ? "القسم" : "Department"}</span>
-                <select value={empForm.department} onChange={(e) => setEmpForm({ ...empForm, department: e.target.value })} className="w-full px-3 py-2 rounded-xl bg-input border border-line text-ink">
+                <SkySelect value={empForm.department} onChange={(e) => setEmpForm({ ...empForm, department: e.target.value })} className="w-full px-3 py-2 rounded-xl bg-input border border-line text-ink">
                   {Object.entries(DEPT_LABELS).map(([k, v]) => (
                     <option key={k} value={k}>{isArabic ? v.ar : v.en}</option>
                   ))}
-                </select>
+                </SkySelect>
               </label>
               <label className="space-y-1">
                 <span className="text-muted font-sans">{isArabic ? "المسمى الوظيفي" : "Job Title"}</span>
@@ -1145,11 +1146,11 @@ export default function HrPayrollClient({
             <div className="space-y-3 text-xs">
               <label className="block space-y-1">
                 <span className="text-muted font-sans">{isArabic ? "الموظف" : "Employee"}</span>
-                <select value={attForm.employeeId} onChange={(e) => setAttForm({ ...attForm, employeeId: Number(e.target.value) })} className="w-full px-3 py-2 rounded-xl bg-input border border-line text-ink">
+                <SkySelect value={attForm.employeeId} onChange={(e) => setAttForm({ ...attForm, employeeId: Number(e.target.value) })} className="w-full px-3 py-2 rounded-xl bg-input border border-line text-ink">
                   {data.employees.map((emp) => (
                     <option key={emp.id} value={emp.id}>{emp.fullName} ({emp.employeeCode})</option>
                   ))}
-                </select>
+                </SkySelect>
               </label>
               <div className="grid grid-cols-2 gap-3">
                 <label className="space-y-1">
@@ -1158,12 +1159,12 @@ export default function HrPayrollClient({
                 </label>
                 <label className="space-y-1">
                   <span className="text-muted font-sans">{isArabic ? "الحالة" : "Status"}</span>
-                  <select value={attForm.status} onChange={(e) => setAttForm({ ...attForm, status: e.target.value })} className="w-full px-3 py-2 rounded-xl bg-input border border-line text-ink">
+                  <SkySelect value={attForm.status} onChange={(e) => setAttForm({ ...attForm, status: e.target.value })} className="w-full px-3 py-2 rounded-xl bg-input border border-line text-ink">
                     <option value="SITE_VISIT">SITE VISIT</option>
                     <option value="PRESENT">PRESENT (HQ)</option>
                     <option value="LATE">LATE</option>
                     <option value="ABSENT">ABSENT</option>
-                  </select>
+                  </SkySelect>
                 </label>
               </div>
               <label className="block space-y-1">
@@ -1195,11 +1196,11 @@ export default function HrPayrollClient({
             <div className="space-y-3 text-xs">
               <label className="block space-y-1">
                 <span className="text-muted font-sans">{isArabic ? "الموظف" : "Employee"}</span>
-                <select value={leaveForm.employeeId} onChange={(e) => setLeaveForm({ ...leaveForm, employeeId: Number(e.target.value) })} className="w-full px-3 py-2 rounded-xl bg-input border border-line text-ink">
+                <SkySelect value={leaveForm.employeeId} onChange={(e) => setLeaveForm({ ...leaveForm, employeeId: Number(e.target.value) })} className="w-full px-3 py-2 rounded-xl bg-input border border-line text-ink">
                   {data.employees.map((emp) => (
                     <option key={emp.id} value={emp.id}>{emp.fullName}</option>
                   ))}
-                </select>
+                </SkySelect>
               </label>
               <div className="grid grid-cols-2 gap-3">
                 <label className="space-y-1">

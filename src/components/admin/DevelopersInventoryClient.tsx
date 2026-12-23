@@ -1,5 +1,6 @@
 "use client";
 
+import SkySelect from "@/components/admin/SkySelect";
 import React, { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import {
@@ -1334,7 +1335,7 @@ export default function DevelopersInventoryClient({
                         </label>
                         <label className="space-y-0.5">
                           <span className="text-[10px] text-muted">{isArabic ? "الدورية" : "Frequency"}</span>
-                          <select
+                          <SkySelect
                             value={plan.frequency}
                             onChange={(e) => {
                               const updated = [...sectorForm.paymentPlans];
@@ -1352,7 +1353,7 @@ export default function DevelopersInventoryClient({
                             <option value="MONTHLY">MONTHLY</option>
                             <option value="SEMI_ANNUAL">SEMI_ANNUAL</option>
                             <option value="CASH">CASH</option>
-                          </select>
+                          </SkySelect>
                         </label>
                         <label className="space-y-0.5">
                           <span className="text-[10px] text-muted">{isArabic ? "خصم (%)" : "Discount %"}</span>
@@ -1684,7 +1685,7 @@ export default function DevelopersInventoryClient({
                     </label>
                     <label className="space-y-0.5">
                       <span className="text-[10px] text-muted">{isArabic ? "الدورية" : "Frequency"}</span>
-                      <select
+                      <SkySelect
                         value={plan.frequency}
                         onChange={(e) => {
                           const next = [...editPlansList];
@@ -1698,7 +1699,7 @@ export default function DevelopersInventoryClient({
                         <option value="MONTHLY">MONTHLY</option>
                         <option value="SEMI_ANNUAL">SEMI_ANNUAL</option>
                         <option value="CASH">CASH</option>
-                      </select>
+                      </SkySelect>
                     </label>
                     <label className="space-y-0.5">
                       <span className="text-[10px] text-muted">{isArabic ? "خصم (%)" : "Discount %"}</span>
