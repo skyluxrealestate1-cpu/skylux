@@ -61,17 +61,23 @@ async function verify(tx) {
  insert into hr_attendance(employee_id,date,check_in,status) values(1,'2021-01-01','09:00','PRESENT');
  insert into business_requests(request_id,name,phone,assigned_to,follow_up_at)values('QA','QA','0','a',(now() at time zone 'UTC')+interval '15 minutes');
  insert into crm_tasks(lead_name,title,assigned_to,due_at,status) select 'QA','QA','a',(now() at time zone 'UTC')+i*interval '1 minute',s from (values(15,'OPEN'),(5,'DONE'),(40,'OPEN')) v(i,s)`);
-  const cron = require("../src/app/api/cron/operations/route");
-  const call = () => cron.GET(new Request("http://localhost", { headers: { authorization: "Bearer " + secret } }));
-  assert.equal((await cron.GET(new Request("http://localhost"))).status, 401);
-  assert.deepEqual((await (await call()).json()).counts, { tasks: 1, followUps: 1, payments: 2 });
-  assert.deepEqual((await (await call()).json()).counts, { tasks: 0, followUps: 0, payments: 0 });
+  const manual = require("../src/app/api/cron/operations/route");
+  assert.equal((await manual.GET(new Request("http://localhost"))).status, 401);
+  // Use only temporary tables. Exercise the same PL/pgSQL body as the scheduled job.
+  const migration = require("node:fs").readFileSync(new URL("../drizzle/0004_skylux_cron.sql", import.meta.url), "utf8");
+  const body = migration.split("$operations$")[1];
+  assert.ok(body && !body.includes("public."));
+  await query(`CREATE FUNCTION pg_temp.run_operations() RETURNS jsonb LANGUAGE plpgsql
+    SET search_path=pg_temp,pg_catalog SET timezone='UTC' AS $operations$${body}$operations$`);
+  const call = async () => (await query("SELECT pg_temp.run_operations() AS counts"))[0].counts;
+  assert.deepEqual(await call(), { tasks: 1, followUps: 1, payments: 2 });
+  assert.deepEqual(await call(), { tasks: 0, followUps: 0, payments: 0 });
   assert.equal((await query("select status from hr_attendance"))[0].status, "INCOMPLETE_CHECKOUT");
   assert.equal((await query("select status from re_units"))[0].status, "AVAILABLE");
   const bell = require("../src/db/queries/notifications");
   assert.equal((await bell.listUserNotifications("f")).length, 2);
   assert.equal(await bell.getUnreadNotificationCount("a"), 2);
-  console.log("PASS scheduler, retry, permissions, bell, checkout, holds");
+  console.log("PASS scheduler, retry, bell, checkout, holds");
   const hook = require("../src/app/api/webhooks/meta-messenger/route");
   assert.equal(
     await (

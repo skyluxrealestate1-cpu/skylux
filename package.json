@@ -9,7 +9,6 @@
     "start": "next start",
     "lint": "eslint .",
     "test:operations": "node --import tsx tests/operations.integration.mjs",
-    "reminders:local": "node --env-file=.env.local scripts/local-reminders.mjs",
     "typecheck": "tsc --noEmit",
     "db:push": "drizzle-kit push",
     "db:generate": "drizzle-kit generate",

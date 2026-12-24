@@ -2,7 +2,7 @@
 
 ## Database
 
-The connected Supabase database already received the three SQL scripts under drizzle in numeric order through terminal transactions. These are manual scripts outside the Drizzle journal. Do not replay them on this database. Migration 0002 includes demo cleanup and 0003 reconciles one demo commission. Review data-specific statements before using these scripts in another environment.
+The connected Supabase database already received the first three SQL scripts under drizzle in numeric order through terminal transactions. These are manual scripts outside the Drizzle journal. Do not replay them on this database. Migration 0002 includes demo cleanup and 0003 reconciles one demo commission. Review data-specific statements before using these scripts in another environment.
 
 The original pre-change PostgreSQL archive is pre-1798060601125.dump. The next two checkpoints are pre-1798061507965.dump and pre-1798062347536.dump. Each has an adjacent SHA-256 file in the local SkyLux-backups folder under the operator's home directory. Keep these private. Archive reads and checksums passed. A restore rehearsal is still needed in an isolated database with the required Supabase roles and extensions. Compare data added after the checkpoint before any rollback. PostgreSQL archives exclude external storage objects. The in-app JSON restore covers only a subset of tables.
 
@@ -24,9 +24,16 @@ Chrome rejected a mislabeled PDF and accepted a valid one. The integration test 
 
 The bell polls while the page is visible. Task and follow-up alerts cover the next 30 minutes with a ten-minute catch-up window. Unpaid installments and cheques alert finance and administrators up to three days before the due date. A separate overdue alert covers late or bounced payments. These are CRM notifications only.
 
-For local operation, run npm run reminders:local alongside npm run dev. The runner calls the local operations endpoint immediately and every ten minutes, using PORT or 3000. It writes notifications, expires holds and closes incomplete prior-day attendance in the configured database. Stop with Ctrl+C. Do not run it against a shared database for testing.
+Migration 0004_skylux_cron.sql was applied after verifying pre-1798131340254.dump. Supabase Cron runs skylux_internal.run_operations() as job skylux-operations every ten minutes, including when the web app is offline. No local runner or Vercel scheduler is needed. The authenticated operations endpoint remains available for manual runs only. CRON_SECRET is still required for HTTP maintenance endpoints.
 
-For production, deploy vercel.json with CRON_SECRET configured on a plan supporting the ten-minute schedule. Check the authenticated /api/cron/operations invocation counts in the response and verify delivery under a test identity. The integration suite exercised the handler twice on temporary tables and checked notification queries. No live scheduling was enabled during verification.
+Check Supabase Cron history or use this read-only query.
+
+```sql
+SELECT j.jobname, j.schedule, j.active, r.start_time, r.status, r.return_message
+FROM cron.job j LEFT JOIN cron.job_run_details r USING (jobid)
+WHERE j.jobname='skylux-operations'
+ORDER BY r.start_time DESC LIMIT 10;
+```
 
 ### Meta Lead Ads
 
