@@ -5,7 +5,7 @@
 
 import { db } from "@/db";
 import { metaChatSessions, businessRequests } from "@/db/schema";
-import { eq, and, or, gte, desc } from "drizzle-orm";
+import { eq, and, or, sql, desc } from "drizzle-orm";
 import { sendWhatsAppText, sendWhatsAppList } from "./whatsapp-client";
 import {
   sendMessengerText,
@@ -131,20 +131,14 @@ async function finalizeLeadInCrm({
     }
   }
 
-  // Deduplication check: Has this phone number created a lead in the last 48 hours?
-  const recentThreshold = new Date(Date.now() - 48 * 60 * 60 * 1000);
+  // Search across all historical requests, including local Egyptian formats.
+  const digits = formattedPhone.replace(/[^0-9]/g, "");
+  const variants = digits.startsWith("20") ? [digits, "00"+digits, "0" + digits.slice(2), digits.slice(2)] : [digits,"00"+digits];
   const [recentLead] = await db
     .select({ id: businessRequests.id, requestId: businessRequests.requestId })
     .from(businessRequests)
-    .where(
-      and(
-        or(
-          eq(businessRequests.phone, formattedPhone),
-          eq(businessRequests.whatsapp, formattedPhone)
-        ),
-        gte(businessRequests.createdAt, recentThreshold)
-      )
-    )
+    .where(or(...[businessRequests.phone, businessRequests.secondaryPhone, businessRequests.whatsapp]
+      .map(column => sql`regexp_replace(${column}, '[^0-9]', '', 'g') in (${sql.join(variants.map(v => sql`${v}`), sql`, `)})`)))
     .orderBy(desc(businessRequests.createdAt))
     .limit(1);
 

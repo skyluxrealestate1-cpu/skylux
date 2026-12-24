@@ -1,6 +1,6 @@
 import React from "react";
 import { redirect } from "next/navigation";
-import { getAdminSession, hasPermission } from "@/lib/auth/permissions";
+import { getAdminSession } from "@/lib/auth/permissions";
 import { getFinanceDashboardData } from "@/db/queries/finance";
 import FinanceDashboardClient from "@/components/admin/finance/FinanceDashboardClient";
 
@@ -16,7 +16,7 @@ export default async function AdminFinancePage() {
   if (!session) redirect("/admin/login");
 
   const isSuper = session.user.role === "SUPER_ADMIN" || session.user.role === "DEV_ADMIN";
-  const canViewFinance = isSuper || hasPermission(session.user, "finance.view");
+  const canViewFinance = isSuper || ["ADMIN","FINANCE"].includes(session.user.role);
   if (!canViewFinance) redirect("/admin/dashboard");
 
   const data = await getFinanceDashboardData();

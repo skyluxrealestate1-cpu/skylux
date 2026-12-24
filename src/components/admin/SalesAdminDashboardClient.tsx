@@ -56,14 +56,7 @@ export default function AdminDashboardClient({
 
   // Real Estate Sales Disposition Breakdown (inspired by field brokerage workflow)
   const totalBase = Math.max(stats.totalLeads, 1);
-  const dispositionCards = [
-    ...SKYLUX_STAGE_DEFINITIONS,
-    { code: "ON_HOLD", labelEn: "On hold", labelAr: "قيد الانتظار" },
-    { code: "IN_PROGRESS", labelEn: "In progress", labelAr: "قيد التنفيذ" },
-    { code: "COMPLETED", labelEn: "Completed", labelAr: "مكتمل" },
-    { code: "CANCELLED", labelEn: "Cancelled", labelAr: "ملغى" },
-  ].filter(stage => "order" in stage || stats.stageCounts[stage.code])
-    .map(stage => ({
+  const dispositionCards = SKYLUX_STAGE_DEFINITIONS.map(stage => ({
       ...stage,
       count: stats.stageCounts[stage.code] ?? 0,
       href: "/admin/leads?status=" + stage.code,

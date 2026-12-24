@@ -1,5 +1,6 @@
 "use client";
 
+import ReportExport from "@/components/admin/ReportExport";
 import SkySelect from "@/components/admin/SkySelect";
 import React, { useState } from "react";
 import Link from "next/link";
@@ -46,6 +47,7 @@ interface DealItem {
   agentSharePct: number;
   agentCommission: number;
   skyluxNetCommission: number;
+  agentUserId:string|null;
   agentName: string | null;
   dealStage: string;
   status: string;
@@ -60,6 +62,8 @@ interface DealItem {
 }
 
 interface DealsClientProps {
+  viewerId:string;role:string;canUpload:boolean;
+  external:boolean;
   data: {
     deals: DealItem[];
     leads: Array<{ id: number; name: string; phone: string; area: string }>;
@@ -82,7 +86,7 @@ const DEAL_STEPS = [
   { code: "COMMISSION_COLLECTED", labelEn: "Commission", labelAr: "العمولة" },
 ] as const;
 
-export default function DealsClient({ data, isManager }: DealsClientProps) {
+export default function DealsClient({ data, isManager,external,canUpload,viewerId,role }: DealsClientProps) {
   const { language } = useLanguage();
   const isAr = language === "ar";
   const router = useRouter();
@@ -105,11 +109,12 @@ export default function DealsClient({ data, isManager }: DealsClientProps) {
   const [toast, setToast] = useState("");
 
   // New Deal form
-  const [newLeadId, setNewLeadId] = useState<number>(data.leads[0]?.id || 0);
-  const [newUnitId, setNewUnitId] = useState<number>(data.availableUnits[0]?.id || 0);
-  const [newEoi, setNewEoi] = useState("100000");
+  const [newLeadId, setNewLeadId] = useState<number>(0);
+  const [newUnitId, setNewUnitId] = useState<number>(0);
+  const [newEoi, setNewEoi] = useState("");
 
   // Upload Doc form
+  const [docError,setDocError]=useState("");
   const [docName, setDocName] = useState("Reservation Receipt");
   const [docType, setDocType] = useState<
     "EOI_FORM" | "RESERVATION_RECEIPT" | "SIGNED_CONTRACT" | "COMMISSION_INVOICE"
@@ -120,7 +125,7 @@ export default function DealsClient({ data, isManager }: DealsClientProps) {
   const [payKind, setPayKind] = useState<
     "EOI" | "RESERVATION" | "CONTRACT_DOWNPAYMENT" | "INSTALLMENT"
   >("RESERVATION");
-  const [payAmount, setPayAmount] = useState("500000");
+  const [payAmount, setPayAmount] = useState("");
   const [payMethod, setPayMethod] = useState("BANK_TRANSFER");
   const [payDate, setPayDate] = useState(new Date().toISOString().slice(0, 10));
 
@@ -144,18 +149,22 @@ export default function DealsClient({ data, isManager }: DealsClientProps) {
 
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (!file) return;
+    setDocError("");setDocUrl("");setDocName("");
+    if (!file || !deal) return;
+    if(file.size>4194304||!file.size){setDocError(isAr?"اختر ملفًا غير فارغ حتى ٤ ميجابايت":"Choose a non-empty file up to 4 MB");return;}
     setBusy(true);
     try {
+      setDocUrl("");
       const fd = new FormData();
-      fd.append("file", file);
-      const r = await fetch("/api/offices/upload", { method: "POST", body: fd });
-      const j = await r.json();
-      if (j.success && j.url) {
+      fd.append("file", file);fd.append("id",String(deal?.id));
+      const r = await fetch("/api/deal-documents", { method: "POST", body: fd });
+      const j = await r.json().catch(()=>({error:r.status===403?"Access denied":"Upload failed"}));
+      if (!r.ok || !j.success || !j.url) throw new Error(j.error || "Upload failed");
+      {
         setDocUrl(j.url);
         setDocName(file.name);
       }
-    } catch {}
+    } catch (err) { setDocError(err instanceof Error ? err.message : "Upload failed"); }
     setBusy(false);
   };
 
@@ -163,16 +172,19 @@ export default function DealsClient({ data, isManager }: DealsClientProps) {
     e.preventDefault();
     if (!deal) return;
     setBusy(true);
+    if (!docUrl) { setBusy(false); setToast("Upload a document first"); return; }
+    setDocError("");
     const res = await attachDealDocumentAction({
       dealId: deal.id,
       name: docName || "Deal Document",
       docType,
-      url: docUrl || "#uploaded-receipt",
-    });
+      url: docUrl,
+    }).catch(()=>({success:false,error:"Unable to save. Retry."}));
     setBusy(false);
+    if (!res.success) {setDocError(res.error||"Unable to save");return;}
     if (res.success) {
       setModal(null);
-      setToast("Document attached to deal.");
+      setDocUrl(""); setDocName(""); setToast("Document attached to deal.");
       router.refresh();
     }
   };
@@ -189,6 +201,7 @@ export default function DealsClient({ data, isManager }: DealsClientProps) {
       paidDate: payDate,
     });
     setBusy(false);
+    if (!res.success) {setToast(res.error||"Unable to save");return;}
     if (res.success) {
       setModal(null);
       setToast("Buyer payment recorded on deal & ledger.");
@@ -202,10 +215,11 @@ export default function DealsClient({ data, isManager }: DealsClientProps) {
     setBusy(true);
     const res = await updateDealCommissionSplitAction({
       dealId: deal.id,
-      commissionRate: Number(commRate || 2.5),
-      agentSharePercent: Number(agentPct || 40),
+      commissionRate: Number(commRate),
+      agentSharePercent: Number(agentPct),
     });
     setBusy(false);
+    if (!res.success) {setToast(res.error||"Unable to save");return;}
     if (res.success) {
       setModal(null);
       setToast("Commission split updated.");
@@ -221,6 +235,7 @@ export default function DealsClient({ data, isManager }: DealsClientProps) {
       nextStage: nextStepObj.code,
     });
     setBusy(false);
+    if (!res.success) {setToast(res.error||"Unable to save");return;}
     if (res.success) {
       setToast(`Deal moved to ${nextStepObj.labelEn}.`);
       router.refresh();
@@ -236,6 +251,7 @@ export default function DealsClient({ data, isManager }: DealsClientProps) {
       reason: cancelReason,
     });
     setBusy(false);
+    if (!res.success) {setToast(res.error||"Unable to save");return;}
     if (res.success) {
       setModal(null);
       setCancelReason("");
@@ -249,13 +265,15 @@ export default function DealsClient({ data, isManager }: DealsClientProps) {
   const handleNewDeal = async (e: React.FormEvent) => {
     e.preventDefault();
     setBusy(true);
+    if(!newLeadId||!newUnitId||!(Number(newEoi)>0)){setBusy(false);setToast(isAr?"حدد العميل والوحدة والمبلغ":"Select a buyer, unit and payment amount");return;}
     const res = await createSkyLuxDealAction({
       leadId: newLeadId,
       unitId: newUnitId,
       dealStage: "OFFER_EOI",
-      eoiAmount: Number(newEoi || 100000),
+      eoiAmount: Number(newEoi),
     });
     setBusy(false);
+    if (!res.success) {setToast(res.error||"Unable to save");return;}
     if (res.success) {
       setModal(null);
       setToast("New deal opened.");
@@ -265,11 +283,12 @@ export default function DealsClient({ data, isManager }: DealsClientProps) {
 
   return (
     <div className="space-y-6">
+      <ReportExport title="Deals / الصفقات" headers={["Contract / العقد","Buyer / العميل","Unit / الوحدة","EGP","Stage / المرحلة"]} rows={data.deals.map(d=>[d.contractNo,d.clientName,d.unitCode,d.unitPriceNum,d.dealStage])}/>
       {/* Header */}
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <div className="text-[11px] font-bold uppercase tracking-[0.2em] text-[#A0801F] dark:text-[#D4AF37]">
-            {isAr ? "الشاشة 7 · الصفقات والعمولات" : "SCREEN 7 · DEALS"}
+            {isAr ? "الصفقات والعمولات" : "DEALS"}
           </div>
           <h1 className="font-serif-lux text-3xl sm:text-4xl font-bold text-ink mt-0.5">
             {isAr ? "من الحجز حتى تحصيل العمولة" : "From reservation to commission"}
@@ -332,11 +351,11 @@ export default function DealsClient({ data, isManager }: DealsClientProps) {
                       isCancelled
                         ? "bg-[#9A2F2F]/15 text-[#9A2F2F]"
                         : d.dealStage === "COMMISSION_COLLECTED"
-                        ? "bg-[#2F6B3A]/15 text-[#2F6B3A]"
+                        ? "bg-[#2F6B3A]/15 text-[#2F6B3A] dark:text-emerald-300"
                         : "bg-[#F0DCA0] text-[#0B1428]"
                     }`}
                   >
-                    {d.dealStage.replace("_", " ")}
+                    {isAr?(DEAL_STEPS.find(step=>step.code===d.dealStage)?.labelAr||"ملغاة"):d.dealStage.replaceAll("_"," ")}
                   </span>
                 </div>
                 <div className="text-xs text-muted mt-1">
@@ -382,7 +401,7 @@ export default function DealsClient({ data, isManager }: DealsClientProps) {
                       isNow
                         ? "bg-[#D4AF37] text-[#0B1428] border border-[#0B1428]/15 shadow-sm"
                         : isDone
-                        ? "bg-[#2F6B3A]/15 text-[#2F6B3A] dark:bg-[#2F6B3A]/30 dark:text-[#A7F3D0] border border-[#2F6B3A]/25"
+                        ? "bg-[#2F6B3A]/15 text-[#2F6B3A] dark:text-emerald-300 dark:bg-[#2F6B3A]/30 dark:text-[#A7F3D0] border border-[#2F6B3A]/25"
                         : "bg-chip text-muted border border-line"
                     }`}
                   >
@@ -416,9 +435,9 @@ export default function DealsClient({ data, isManager }: DealsClientProps) {
                       : `${deal.commRate}% developer rate (EGP ${Math.round(deal.totalCommission).toLocaleString()}) · ${deal.agentSharePct}% agent share (EGP ${Math.round(deal.agentCommission).toLocaleString()})`}
                   </span>
                 </div>
-                <span className="px-2.5 py-1 rounded-full bg-[#F0DCA0] text-[#0B1428] text-xs font-bold">
+                {!external&&<span className="px-2.5 py-1 rounded-full bg-[#F0DCA0] text-[#0B1428] text-xs font-bold">
                   {isAr ? "صافي SkyLux:" : "SkyLux Net:"} EGP {Math.round(deal.skyluxNetCommission).toLocaleString()}
-                </span>
+                </span>}
               </div>
 
               {deal.documents && deal.documents.length > 0 && (
@@ -429,7 +448,7 @@ export default function DealsClient({ data, isManager }: DealsClientProps) {
                   {deal.documents.map((doc) => (
                     <a
                       key={doc.id}
-                      href={doc.url}
+                      href={doc.url.startsWith("/api/deal-documents?key=")||doc.url.startsWith("https://")?doc.url:undefined}
                       target="_blank"
                       rel="noreferrer"
                       className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-surface border border-line text-xs font-semibold text-ink hover:border-[#D4AF37]"
@@ -446,10 +465,10 @@ export default function DealsClient({ data, isManager }: DealsClientProps) {
             {deal.dealStage !== "CANCELLED" ? (
               <div className="space-y-3">
                 <div className="flex flex-wrap items-center gap-2.5">
-                  {/* 1 Upload document */}
+                  {canUpload && (
                   <button
                     type="button"
-                    onClick={() => setModal("UPLOAD_DOC")}
+                    onClick={() => {setDocError("");setDocName("");setDocUrl("");setModal("UPLOAD_DOC")}}
                     className="px-4 py-2.5 rounded-xl bg-chip hover:bg-chip-hover text-xs font-bold text-ink inline-flex items-center gap-2"
                   >
                     <span className="w-5 h-5 rounded-full bg-[#D4AF37] text-[#0B1428] text-[10px] font-bold flex items-center justify-center">
@@ -457,10 +476,10 @@ export default function DealsClient({ data, isManager }: DealsClientProps) {
                     </span>
                     <Upload size={13} />
                     <span>{isAr ? "رفع مستند" : "Upload document"}</span>
-                  </button>
+                  </button>)}
 
                   {/* 2 Record payment */}
-                  <button
+                  {["ADMIN","FINANCE"].includes(role)&&(<button
                     type="button"
                     onClick={() => setModal("PAYMENT")}
                     className="px-4 py-2.5 rounded-xl bg-chip hover:bg-chip-hover text-xs font-bold text-ink inline-flex items-center gap-2"
@@ -470,12 +489,12 @@ export default function DealsClient({ data, isManager }: DealsClientProps) {
                     </span>
                     <DollarSign size={13} />
                     <span>{isAr ? "تسجيل دفعة" : "Record payment"}</span>
-                  </button>
+                  </button>)}
 
                   {/* 3 Commission split */}
-                  <button
+                  {isManager&&deal.agentUserId!==viewerId&&deal.dealStage!=="COMMISSION_COLLECTED"&&(<button
                     type="button"
-                    onClick={() => setModal("COMMISSION")}
+                    onClick={() => {setCommRate(String(deal.commRate));setAgentPct(String(deal.agentSharePct));setModal("COMMISSION")}}
                     className="px-4 py-2.5 rounded-xl bg-chip hover:bg-chip-hover text-xs font-bold text-ink inline-flex items-center gap-2"
                   >
                     <span className="w-5 h-5 rounded-full bg-[#D4AF37] text-[#0B1428] text-[10px] font-bold flex items-center justify-center">
@@ -483,12 +502,12 @@ export default function DealsClient({ data, isManager }: DealsClientProps) {
                     </span>
                     <PieChart size={13} />
                     <span>{isAr ? "توزيع العمولة" : "Commission split"}</span>
-                  </button>
+                  </button>)}
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2.5">
                   {/* 4 Move to next stage */}
-                  {nextStepObj && (
+                  {canUpload && nextStepObj && (
                     <button
                       type="button"
                       disabled={busy}
@@ -514,7 +533,7 @@ export default function DealsClient({ data, isManager }: DealsClientProps) {
                   )}
 
                   {/* 5 Cancel deal */}
-                  <button
+                  {isManager&&deal.agentUserId!==viewerId&&(<button
                     type="button"
                     onClick={() => setModal("CANCEL")}
                     className="px-4 py-2.5 rounded-xl bg-[#9A2F2F]/12 hover:bg-[#9A2F2F]/20 border border-[#9A2F2F]/30 text-xs font-bold text-[#9A2F2F] dark:text-[#F0DCA0] inline-flex items-center gap-2"
@@ -524,7 +543,7 @@ export default function DealsClient({ data, isManager }: DealsClientProps) {
                     </span>
                     <XCircle size={13} />
                     <span>{isAr ? "إلغاء الصفقة وتحرير الوحدة" : "Cancel deal"}</span>
-                  </button>
+                  </button>)}
                 </div>
               </div>
             ) : (
@@ -542,7 +561,7 @@ export default function DealsClient({ data, isManager }: DealsClientProps) {
           <div className="w-full max-w-md rounded-2xl bg-surface border border-line p-6 space-y-4 shadow-2xl">
             {modal === "UPLOAD_DOC" && (
               <form onSubmit={handleSaveDoc} className="space-y-4">
-                <h3 className="font-serif-lux text-2xl font-bold text-ink">Upload deal document</h3>
+                <h3 className="font-serif-lux text-2xl font-bold text-ink">{isAr?"رفع مستند للصفقة":"Upload deal document"}</h3>
                 <SkySelect
                   value={docType}
                   onChange={(e) =>
@@ -568,13 +587,19 @@ export default function DealsClient({ data, isManager }: DealsClientProps) {
                   placeholder="Document title"
                   className="field-input !py-2"
                 />
-                <input type="file" onChange={handleFileUpload} className="text-xs text-muted" />
+                <label className="block border border-dashed border-line rounded-xl p-4 text-sm cursor-pointer">
+                  {isAr?"اختر مستندًا من الجهاز":"Choose a document from your device"}
+                  <input type="file" disabled={busy} accept="application/pdf,image/jpeg,image/png,image/webp" onChange={handleFileUpload} className="block w-full my-2 text-xs text-muted" />
+                  PDF, JPG, PNG, WebP · 4 MB
+                </label>
+                <p role="status" className="text-xs">{busy?(isAr?"جارٍ الحفظ…":"Working…"):docUrl?(isAr?"تم الرفع. اضغط إرفاق لحفظ المستند.":"Uploaded. Attach to save this document."):""}</p>
+                {docError && <p role="alert" className="text-rose-500">{docError}</p>}
                 <div className="flex justify-end gap-2">
-                  <button type="button" onClick={() => setModal(null)} className="px-4 py-2 rounded-xl bg-chip text-xs font-semibold">
-                    Cancel
+                  <button type="button" disabled={busy} onClick={() => setModal(null)} className="px-4 py-2 rounded-xl bg-chip text-xs font-semibold">
+                    {isAr?"إلغاء":"Cancel"}
                   </button>
-                  <button type="submit" disabled={busy} className="btn-lux-gold px-5 py-2 text-xs">
-                    Attach to deal
+                  <button type="submit" disabled={busy||!docUrl} className="btn-lux-gold px-5 py-2 text-xs">
+                    {isAr?"إرفاق بالصفقة":"Attach to deal"}
                   </button>
                 </div>
               </form>
@@ -730,7 +755,7 @@ export default function DealsClient({ data, isManager }: DealsClientProps) {
                   onChange={(e) => setNewLeadId(Number(e.target.value))}
                   className="field-input !py-2"
                 >
-                  {data.leads.map((l) => (
+                  <option value={0}>{isAr?"اختيار":"Select"}</option>{data.leads.map((l) => (
                     <option key={l.id} value={l.id}>
                       {l.name} ({l.area})
                     </option>
@@ -741,7 +766,7 @@ export default function DealsClient({ data, isManager }: DealsClientProps) {
                   onChange={(e) => setNewUnitId(Number(e.target.value))}
                   className="field-input !py-2"
                 >
-                  {data.availableUnits.map((u) => (
+                  <option value={0}>{isAr?"اختيار":"Select"}</option>{data.availableUnits.map((u) => (
                     <option key={u.id} value={u.id}>
                       {u.title} · {u.areaName} ({formatEgpShort(u.price)})
                     </option>

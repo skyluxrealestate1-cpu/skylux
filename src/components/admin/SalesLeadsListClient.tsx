@@ -1,6 +1,7 @@
 "use client";
 
-import { LEAD_STATUSES } from "@/types";
+import { SKYLUX_STAGES } from "@/types";
+import {bulkAssignSkyLuxLeadsAction,importSkyLuxLeadsAction} from "@/app/admin/skylux-actions";
 import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -9,7 +10,7 @@ import PriorityBadge from "@/components/admin/PriorityBadge";
 import FollowUpBadge from "@/components/admin/FollowUpBadge";
 import SourceBadge from "@/components/admin/SourceBadge";
 import LeadsFilterBar from "@/components/admin/LeadsFilterBar";
-import CreateLeadModal from "@/components/admin/CreateLeadModal";
+import CreateLeadModal from "@/components/admin/skylux/NewLeadModal";
 import LeadsSortBuilder from "@/components/admin/LeadsSortBuilder";
 import type { LeadStatus, LeadPriority, LeadSource, PaginatedResult } from "@/types";
 import type { BusinessRequest, DuplicateLeadInfo } from "@/db/queries/business-requests";
@@ -75,6 +76,9 @@ export default function LeadsListClient({
   const { t, language } = useLanguage();
   const isArabic = language === "ar";
   const router = useRouter();
+  const [selected,setSelected]=useState<number[]>([]);
+  const [batchResult,setBatchResult]=useState("");
+  const [processing,setProcessing]=useState(false);
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [activeDropdownLeadId, setActiveDropdownLeadId] = useState<number | null>(null);
 
@@ -97,16 +101,10 @@ export default function LeadsListClient({
     return () => window.removeEventListener("click", handleClickOutside);
   }, []);
 
-  const statuses: (LeadStatus | "ALL")[] = ["ALL", ...LEAD_STATUSES];
+  const statuses: (LeadStatus | "ALL")[] = ["ALL", ...SKYLUX_STAGES];
 
   const statusLabelMap: Record<string, string> = {
     ALL: isArabic ? "الكل" : "ALL",
-    NEW: t.admin.statusNew,
-    CONTACTED: t.admin.statusContacted,
-    IN_PROGRESS: t.admin.statusInProgress,
-    COMPLETED: t.admin.statusCompleted,
-    CANCELLED: t.admin.statusCancelled,
-    ON_HOLD: t.admin.statusOnHold,
   };
 
   const sortParam = serializeLeadSort(sortRules);
@@ -144,7 +142,7 @@ export default function LeadsListClient({
   };
 
   /** Sortable column header with direction arrow + level badge for multi-sort. */
-  const SortableTh = ({
+  const renderSortableTh = ({
     field,
     children,
     className = "",
@@ -206,7 +204,30 @@ export default function LeadsListClient({
 
   return (
     <>
-    <CreateLeadModal isOpen={isCreateOpen} onClose={() => setIsCreateOpen(false)} />
+    <section className="flex items-center gap-3 flex-wrap my-3 text-xs">
+    <label>{isArabic?"استيراد Excel":"Import Excel"} <input type="file" accept=".xlsx,.csv" disabled={processing} onChange={async e=>{
+      const file=e.target.files?.[0];if(!file)return;e.target.value="";setProcessing(true);
+      try{
+        if(file.size>4000000)throw Error("Max 4 MB");
+        const x=await import("xlsx");const wb=x.read(await file.arrayBuffer());
+        const rows=x.utils.sheet_to_json<Record<string,string>>(wb.Sheets[wb.SheetNames[0]],{raw:false});
+        const payload=rows.map(row=>{
+          const fields=Object.fromEntries(Object.entries(row).map(([k,v])=>[k.trim().toLowerCase(),String(v).trim()]));
+          return {name:fields.name||fields["الاسم"],phone:fields.phone||fields["الهاتف"],area:fields.area||fields["المنطقة"],unitType:fields["unit type"]||fields["نوع الوحدة"],budget:fields.budget||fields["الميزانية"]};
+        });
+        if(!payload[0]?.name||!payload[0]?.phone)throw Error("Required headers: Name, Phone / الاسم، الهاتف");
+        const r=await importSkyLuxLeadsAction(payload);
+        setBatchResult(r.success&&r.data?(isArabic?`جديد ${r.data.created}، مكرر ${r.data.matched}، مرفوض ${r.data.rejected}`:`Created ${r.data.created}, duplicate ${r.data.matched}, invalid ${r.data.rejected}`):r.error||"Import failed");
+        router.refresh();
+      }catch(err){setBatchResult(err instanceof Error?err.message:"Import failed")}finally{setProcessing(false)}
+    }}/></label>
+    {isSuperAdmin&&<select value="" className="bg-surface p-2" disabled={!selected.length||processing} onChange={async e=>{
+      if(!e.target.value)return;setProcessing(true);
+      try{const r=await bulkAssignSkyLuxLeadsAction(selected,e.target.value);
+      setBatchResult(r.success?(isArabic?"تم النقل":"Assigned"):r.error||"Error");if(r.success){setSelected([]);router.refresh()}}finally{setProcessing(false)}
+    }}><option value="">{isArabic?"نقل المحدد":"Assign selected"} ({selected.length})</option>{admins.map(a=><option key={a.id} value={a.id}>{a.name}</option>)}</select>}
+    <span role="status">{processing?"…":batchResult}</span></section>
+    <CreateLeadModal agents={admins} isManager={isSuperAdmin} open={isCreateOpen} onClose={() => setIsCreateOpen(false)} />
     <div className="flex flex-col gap-6">
       {/* Page Title */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -344,13 +365,13 @@ export default function LeadsListClient({
             <table className="w-full text-start text-xs min-w-[820px]">
               <thead className="bg-chip/50 border-b border-line text-[10px] font-sans uppercase tracking-wider text-muted">
                 <tr>
-                  <SortableTh field="requestId">{t.admin.requestId}</SortableTh>
-                  <SortableTh field="createdAt">{isArabic ? "تاريخ الإنشاء" : "Created"}</SortableTh>
-                  <SortableTh field="assignee">{t.admin.colAssignedTo}</SortableTh>
-                  <SortableTh field="companyName">{t.admin.company}</SortableTh>
-                  <SortableTh field="name">{t.admin.contact}</SortableTh>
-                  <SortableTh field="status">{t.admin.status}</SortableTh>
-                  <SortableTh field="priority">{t.admin.priority}</SortableTh>
+                  {isSuperAdmin&&<th><input aria-label="Select page" type="checkbox" checked={result.data.length>0&&result.data.every(l=>selected.includes(l.id))} onChange={e=>setSelected(e.target.checked?result.data.map(l=>l.id):[])}/></th>}{renderSortableTh({field:"requestId",children:t.admin.requestId})}
+                  {renderSortableTh({field:"createdAt",children:isArabic ? "تاريخ الإنشاء" : "Created"})}
+                  {renderSortableTh({field:"assignee",children:t.admin.colAssignedTo})}
+                  {renderSortableTh({field:"companyName",children:isArabic?"المشروع":"Project"})}
+                  {renderSortableTh({field:"name",children:t.admin.contact})}
+                  {renderSortableTh({field:"status",children:t.admin.status})}
+                  {renderSortableTh({field:"priority",children:t.admin.priority})}
                   <th className="py-3.5 px-4 text-end">{t.admin.action}</th>
                 </tr>
               </thead>
@@ -363,7 +384,7 @@ export default function LeadsListClient({
                       key={lead.id}
                       className="hover:bg-chip/40 transition-colors"
                     >
-                      <td className="py-3.5 px-4 font-sans font-bold text-ink">
+                      {isSuperAdmin&&<td><input type="checkbox" aria-label={lead.requestId} checked={selected.includes(lead.id)} onChange={e=>setSelected(e.target.checked?[...selected,lead.id]:selected.filter(id=>id!==lead.id))}/></td>}<td className="py-3.5 px-4 font-sans font-bold text-ink">
                         <Link
                           href={`/admin/leads/${lead.id}`}
                           className="text-[var(--crm-accent)] hover:underline block"
@@ -373,9 +394,13 @@ export default function LeadsListClient({
                         </Link>
                         <div className="flex flex-col gap-1 mt-1">
                           <SourceBadge source={lead.source} size="sm" />
-                          {lead.followUpAt && (
-                            <FollowUpBadge followUpAt={lead.followUpAt} size="sm" />
-                          )}
+                          {lead.followUpAt &&
+                            lead.status !== "COMMISSION_COLLECTED" &&
+                            lead.status !== "COMPLETED" &&
+                            lead.status !== "LOST" &&
+                            lead.status !== "CANCELLED" && (
+                              <FollowUpBadge followUpAt={lead.followUpAt} size="sm" />
+                            )}
                         </div>
                       </td>
                       <td className="py-3.5 px-4 whitespace-nowrap">
@@ -403,14 +428,16 @@ export default function LeadsListClient({
                       </td>
                       <td className="py-3.5 px-4 text-ink font-medium">
                         <div className="font-semibold text-ink">
-                          {translateCompanyName(lead.companyName, isArabic) || lead.name}
+                          {lead.area || (isArabic ? "غير محدد" : "Not specified")}
                         </div>
                         <div className="text-[10px] text-muted font-sans">
-                          {translateLeadTerm(lead.industry, isArabic)}
+                          {lead.unitType || (isArabic ? "غير محدد" : "Not specified")}
                         </div>
                       </td>
                       <td className="py-3.5 px-4 text-ink">
-                        <div className="font-medium">{lead.name}</div>
+                        <div className="font-medium">
+                          {isArabic && lead.nameAr ? `${lead.nameAr} (${lead.name})` : lead.name}
+                        </div>
                         <div className="text-[10px] text-muted font-sans flex items-center gap-1.5" dir="ltr">
                           <span>{lead.phone}</span>
                           {lead.secondaryPhone && (

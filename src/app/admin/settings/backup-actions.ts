@@ -9,7 +9,7 @@ import { db } from "@/db";
 import { account, user } from "@/db/schema";
 import { eq, and } from "drizzle-orm";
 import { getRecentBackups, getBackupById, DatabaseBackupWithCreator } from "@/db/queries/backups";
-import { executeDatabaseBackup, executeDatabaseRestore, BackupSnapshotData } from "@/lib/backup/backup-engine";
+import { readBackupFile,executeDatabaseBackup, executeDatabaseRestore, BackupSnapshotData } from "@/lib/backup/backup-engine";
 import fs from "fs/promises";
 import fsSync from "fs";
 import { createClient } from "@supabase/supabase-js";
@@ -152,11 +152,11 @@ export async function downloadBackupAction(
       return { success: false, error: "Backup record not found." };
     }
 
-    if (!fsSync.existsSync(backup.storagePath)) {
+    if (!backup.storagePath.startsWith("private:")&&!fsSync.existsSync(backup.storagePath)) {
       return { success: false, error: "Backup file no longer exists on storage." };
     }
 
-    const jsonContent = await fs.readFile(backup.storagePath, "utf8");
+    const jsonContent = await readBackupFile(backup.storagePath);
     return {
       success: true,
       data: {
@@ -203,11 +203,11 @@ export async function restoreBackupAction(data: {
       return { success: false, error: "Backup record not found." };
     }
 
-    if (!fsSync.existsSync(backup.storagePath)) {
+    if (!backup.storagePath.startsWith("private:")&&!fsSync.existsSync(backup.storagePath)) {
       return { success: false, error: "Backup snapshot file not found on storage." };
     }
 
-    const rawContent = await fs.readFile(backup.storagePath, "utf8");
+    const rawContent = await readBackupFile(backup.storagePath);
     const snapshotData = JSON.parse(rawContent) as BackupSnapshotData;
 
     const result = await executeDatabaseRestore({

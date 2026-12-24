@@ -1,5 +1,6 @@
 "use client";
 
+import {getCairoParts,getDefaultCairoDateTimeInput} from "@/lib/cairo-time";
 import SkySelect from "@/components/admin/SkySelect";
 import React, { useState } from "react";
 import Link from "next/link";
@@ -65,11 +66,21 @@ export default function TasksClient({ data, isManager }: TasksClientProps) {
   const [bucket, setBucket] = useState<"TODAY_AND_LATE" | "LATE" | "WEEK">("TODAY_AND_LATE");
   const [calendarView, setCalendarView] = useState(false);
 
+  const [anchor,setAnchor]=useState(()=>getCairoParts().dateStr);
+  const [span,setSpan]=useState("week");
+  const [staff,setStaff]=useState("");
   const openTasks = data.tasks.filter((t) => t.status === "OPEN");
   const visibleTasks = openTasks
     .filter((t) => {
+      if(calendarView){
+        if(staff&&t.assignedTo!==staff)return false;
+        if(span==="month")return t.dateKey.slice(0,7)===anchor.slice(0,7);
+        if(span==="day")return t.dateKey===anchor;
+        return t.dateKey>=anchor&&Date.parse(t.dateKey)<Date.parse(anchor)+604800000;
+      }
       if (bucket === "LATE") return t.isLate;
       if (bucket === "TODAY_AND_LATE") return t.isLate || t.isDueToday;
+      if(bucket==="WEEK")return t.isThisWeek;
       return true;
     })
     .sort((a, b) => {
@@ -96,19 +107,19 @@ export default function TasksClient({ data, isManager }: TasksClientProps) {
   const [newTitle, setNewTitle] = useState("");
   const [newSubtitle, setNewSubtitle] = useState("");
   const [newDueIso, setNewDueIso] = useState(() =>
-    new Date(Date.now() + 2 * 3600000).toISOString().slice(0, 16)
+    getDefaultCairoDateTimeInput(120)
   );
 
   // Done form (asks for result AND next step!)
   const [outcome, setOutcome] = useState("");
   const [nextStepTitle, setNextStepTitle] = useState("Follow-up call");
   const [nextStepDueIso, setNextStepDueIso] = useState(() =>
-    new Date(Date.now() + 48 * 3600000).toISOString().slice(0, 16)
+    getDefaultCairoDateTimeInput(2880)
   );
 
   // Reschedule form
   const [reschedIso, setReschedIso] = useState(() =>
-    new Date(Date.now() + 24 * 3600000).toISOString().slice(0, 16)
+    getDefaultCairoDateTimeInput(1440)
   );
 
   const handleCreateTask = async (e: React.FormEvent) => {
@@ -267,6 +278,11 @@ export default function TasksClient({ data, isManager }: TasksClientProps) {
       )}
 
       {/* Tasks List or Calendar View */}
+      {calendarView&&<div className="flex flex-wrap gap-3">
+        <input type="date" value={anchor} onChange={e=>setAnchor(e.target.value)}/>
+        <select className="bg-surface" value={span} onChange={e=>setSpan(e.target.value)}><option value="day">Day / يوم</option><option value="week">7 days / أسبوع</option><option value="month">Month / شهر</option></select>
+        <select className="bg-surface" value={staff} onChange={e=>setStaff(e.target.value)}><option value="">Team / الفريق</option>{data.agents.map(a=><option key={a.id} value={a.id}>{a.name}</option>)}</select>
+      </div>}
       {!calendarView ? (
         <div className="rounded-2xl bg-surface border border-line shadow-sm overflow-hidden divide-y divide-line">
           {visibleTasks.length === 0 ? (

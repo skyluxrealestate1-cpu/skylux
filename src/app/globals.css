@@ -7,7 +7,7 @@
 /* Dialogue ME – primary Arabic font (Bold + ExtraBold) with automatic fallbacks */
 @font-face {
   font-family: 'Dialogue ME';
-  src: url('/fonts/DialogueME-Bold.woff2') format('woff2');
+  src: local('Dialogue ME Bold'), local('Arial Bold');
   font-weight: 700;
   font-style: normal;
   font-display: swap;
@@ -15,10 +15,20 @@
 
 @font-face {
   font-family: 'Dialogue ME';
-  src: url('/fonts/DialogueME-ExtraBold.woff2') format('woff2');
+  src: local('Dialogue ME ExtraBold'), local('IBM Plex Sans Arabic Bold'), local('Arial Bold');
   font-weight: 800;
   font-style: normal;
   font-display: swap;
+}
+
+@media print {
+  nav,
+  aside,
+  header,
+  button,
+  .print\:hidden {
+    display: none !important;
+  }
 }
 
 /* ============================================================

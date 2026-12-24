@@ -1,5 +1,6 @@
 "use client";
 
+import ReportExport from "@/components/admin/ReportExport";
 import SkySelect from "@/components/admin/SkySelect";
 import React, { useState } from "react";
 import { useRouter } from "next/navigation";
@@ -39,6 +40,12 @@ export default function FinanceDashboardClient({ data }: { data: FinanceDashboar
   const isArabic = language === "ar";
   const router = useRouter();
 
+  const [lateOnly,setLateOnly]=useState(false);
+  const [broker,setBroker]=useState("");
+  const commissions=data.commissions.filter(c=>!broker||String(c.employeeId)===broker);
+  const total=commissions.reduce((n,c)=>n+Number(c.commissionAmount),0);
+  const paid=commissions.reduce((n,c)=>n+(c.status==="PAID_IN_PAYROLL"?Number(c.commissionAmount):0),0);
+  const totals="Total / الإجمالي "+fmtEgp(total)+" · Paid / المدفوع "+fmtEgp(paid)+" · Unpaid / غير المدفوع "+fmtEgp(total-paid);
   const [activeTab, setActiveTab] = useState<"overview" | "contracts" | "commissions" | "ledger">("overview");
   const [ledgerFilter, setLedgerFilter] = useState<"ALL" | "INCOME" | "EXPENSE">("ALL");
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -49,28 +56,28 @@ export default function FinanceDashboardClient({ data }: { data: FinanceDashboar
 
   const [contractForm, setContractForm] = useState({
     clientName: "",
-    clientPhone: "+2010",
-    projectName: "Mivida — New Cairo",
-    unitCode: "MV-V22",
-    propertyType: "Standalone Villa",
-    unitPrice: 18500000,
-    downPayment: 1850000,
+    clientPhone: "",
+    projectName: "",
+    unitCode: "",
+    propertyType: "",
+    unitPrice: 0,
+    downPayment: 0,
     installmentYears: 7,
     paymentPlan: "QUARTERLY",
-    brokerId: data.brokers[0]?.id || 0,
-    commissionRate: 2.0,
-    signedAt: new Date().toISOString().split("T")[0],
+    brokerId: 0,
+    commissionRate: 0,
+    signedAt: new Intl.DateTimeFormat("en-CA",{timeZone:"Africa/Cairo"}).format(new Date()),
   });
 
   const [txnForm, setTxnForm] = useState({
     type: "EXPENSE" as "INCOME" | "EXPENSE",
     category: "MARKETING_ADS",
-    projectTag: "New Cairo Campaigns",
+    projectTag: "",
     unitTag: "",
     description: "",
-    amount: 35000,
+    amount: 0,
     paymentMethod: "BANK_TRANSFER",
-    transactionDate: new Date().toISOString().split("T")[0],
+    transactionDate: new Intl.DateTimeFormat("en-CA",{timeZone:"Africa/Cairo"}).format(new Date()),
   });
 
   const notify = (type: "ok" | "err", text: string) => {
@@ -83,7 +90,7 @@ export default function FinanceDashboardClient({ data }: { data: FinanceDashboar
   );
 
   const handleExportExcel = () => {
-    const rows = data.transactions.map((t) => ({
+    const rows = filteredTransactions.map((t) => ({
       Reference: t.referenceNo,
       Date: t.transactionDate,
       Type: t.type,
@@ -98,7 +105,7 @@ export default function FinanceDashboardClient({ data }: { data: FinanceDashboar
     const ws = XLSX.utils.json_to_sheet(rows);
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, "RealEstate_Ledger");
-    XLSX.writeFile(wb, `SkyLux_Finance_Ledger_${new Date().toISOString().split("T")[0]}.xlsx`);
+    XLSX.writeFile(wb, `SkyLux_Finance_Ledger_${new Intl.DateTimeFormat("en-CA",{timeZone:"Africa/Cairo"}).format(new Date())}.xlsx`);
   };
 
   const handleCreateContract = async (e: React.FormEvent) => {
@@ -174,6 +181,11 @@ export default function FinanceDashboardClient({ data }: { data: FinanceDashboar
 
   return (
     <div className="flex flex-col gap-6">
+      {activeTab==="ledger"&&<ReportExport title="Ledger / دفتر الأستاذ" headers={["Date / التاريخ","Reference / المرجع","Type / النوع","EGP","Status / الحالة"]} rows={filteredTransactions.map(t=>[t.transactionDate,t.referenceNo,t.type,Number(t.amount),t.status])}/>}
+      {activeTab==="commissions"&&<><select aria-label="Employee / الموظف" value={broker} onChange={e=>setBroker(e.target.value)} className="bg-input text-ink rounded-xl p-2">
+      <option value="">All employees / جميع الموظفين</option>
+      {Array.from(new Map(data.commissions.map(c=>[c.employeeId,c])).values()).map(c=><option key={c.employeeId} value={c.employeeId}>{c.employeeName} · {c.employeeCode}</option>)}
+      </select><p>{totals}</p><ReportExport period={totals} title="Commissions / العمولات" headers={["Employee / الموظف","Contract / العقد","Unit / الوحدة","EGP","Status / الحالة"]} rows={commissions.map(t=>[t.employeeName,t.contractNo,t.unitCode,Number(t.commissionAmount),t.status])}/></>}
       {/* Header */}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div>
@@ -250,13 +262,13 @@ export default function FinanceDashboardClient({ data }: { data: FinanceDashboar
 
         <div className="p-4 rounded-2xl bg-surface border border-emerald-500/25 shadow-sm">
           <div className="flex items-center justify-between text-muted">
-            <span className="text-[10px] font-sans font-bold uppercase">{isArabic ? "إجمالي المحصل" : "Collected"}</span>
+            <span className="text-[10px] font-sans font-bold uppercase">{isArabic ? "إيرادات الشركة" : "Company revenue"}</span>
             <TrendingUp size={15} className="text-emerald-600 dark:text-emerald-400" />
           </div>
           <div className="text-lg sm:text-xl font-sans font-extrabold text-emerald-700 dark:text-emerald-400 mt-2 tabular-nums">
             {fmtEgp(data.summary.totalCollectedRevenue)}
           </div>
-          <div className="text-[10px] text-muted mt-0.5">{isArabic ? "مقدمات وأقساط" : "Cleared inflows"}</div>
+          <div className="text-[10px] text-muted mt-0.5">{isArabic ? "محصلات المطور" : "Developer payments" } · {fmtEgp(data.installments.reduce((sum,row)=>sum+Number(row.paidAmount),0))}</div>
         </div>
 
         <div className="p-4 rounded-2xl bg-surface border border-line shadow-sm">
@@ -428,6 +440,7 @@ export default function FinanceDashboardClient({ data }: { data: FinanceDashboar
             </div>
           </div>
 
+          <label className="flex gap-2 text-sm"><input type="checkbox" checked={lateOnly} onChange={e=>setLateOnly(e.target.checked)}/>{isArabic?"المتأخرات والشيكات المرتجعة فقط":"Only overdue installments and bounced cheques"}</label>
           <div className="overflow-x-auto">
             <table className="w-full text-start text-xs">
               <thead className="bg-chip/50 border-b border-line text-[10px] font-sans uppercase tracking-wider text-muted">
@@ -441,7 +454,7 @@ export default function FinanceDashboardClient({ data }: { data: FinanceDashboar
                 </tr>
               </thead>
               <tbody className="divide-y divide-line">
-                {data.installments.map((inst) => (
+                {data.installments.filter(i=>!lateOnly||i.status==="OVERDUE"||(i.status!=="PAID"&&i.pdcStatus==="BOUNCED")).map((inst) => (
                   <tr key={inst.id} className="hover:bg-chip/40 transition-colors">
                     <td className="py-3 px-4 font-sans text-ink" dir="ltr">{inst.dueDate}</td>
                     <td className="py-3 px-4">
@@ -540,7 +553,7 @@ export default function FinanceDashboardClient({ data }: { data: FinanceDashboar
                 </tr>
               </thead>
               <tbody className="divide-y divide-line">
-                {data.commissions.map((com) => (
+                {commissions.map((com) => (
                   <tr key={com.id} className="hover:bg-chip/40 transition-colors">
                     <td className="py-3.5 px-4">
                       <div className="font-bold text-ink">{com.employeeName}</div>
@@ -708,11 +721,14 @@ export default function FinanceDashboardClient({ data }: { data: FinanceDashboar
               </label>
               <label className="space-y-1">
                 <span className="text-muted font-sans">{isArabic ? "كود الوحدة *" : "Unit Code *"}</span>
-                <input required value={contractForm.unitCode} onChange={(e) => setContractForm({ ...contractForm, unitCode: e.target.value })} className="w-full px-3 py-2 rounded-xl bg-input border border-line text-ink" />
+                <select className="field-input" required value={contractForm.unitCode} onChange={e=>{
+                  const unit=data.availableUnits.find(u=>u.code===e.target.value);
+                  setContractForm(prev=>({...prev,unitCode:unit?.code||"",unitPrice:Number(unit?.price||0),projectName:unit?.project||"",propertyType:unit?.type||"",commissionRate:Number(unit?.rate||0),downPayment:0}));
+                }}><option value="">—</option>{data.availableUnits.map(u=><option key={u.code} value={u.code}>{u.code} · {u.project}</option>)}</select>
               </label>
               <label className="space-y-1">
                 <span className="text-muted font-sans">{isArabic ? "سعر الوحدة (ج.م)" : "Unit Price (EGP)"}</span>
-                <input type="number" required value={contractForm.unitPrice} onChange={(e) => setContractForm({ ...contractForm, unitPrice: Number(e.target.value) })} className="w-full px-3 py-2 rounded-xl bg-input border border-line text-ink" />
+                <input type="number" required readOnly value={contractForm.unitPrice||""} onChange={(e) => setContractForm({ ...contractForm, unitPrice: Number(e.target.value) })} className="w-full px-3 py-2 rounded-xl bg-input border border-line text-ink" />
               </label>
               <label className="space-y-1">
                 <span className="text-muted font-sans">{isArabic ? "المقدم (ج.م)" : "Down Payment (EGP)"}</span>
@@ -781,7 +797,7 @@ export default function FinanceDashboardClient({ data }: { data: FinanceDashboar
               </div>
               <label className="block space-y-1">
                 <span className="text-muted font-sans">{isArabic ? "المبلغ (ج.م) *" : "Amount (EGP) *"}</span>
-                <input type="number" required value={txnForm.amount} onChange={(e) => setTxnForm({ ...txnForm, amount: Number(e.target.value) })} className="w-full px-3 py-2 rounded-xl bg-input border border-line text-ink" />
+                <input type="number" required min="0.01" step="0.01" value={txnForm.amount||""} onChange={(e) => setTxnForm({ ...txnForm, amount: Number(e.target.value) })} className="w-full px-3 py-2 rounded-xl bg-input border border-line text-ink" />
               </label>
               <label className="block space-y-1">
                 <span className="text-muted font-sans">{isArabic ? "المشروع المرتبط" : "Project Tag"}</span>

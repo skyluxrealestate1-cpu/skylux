@@ -1,3 +1,5 @@
+import {getCairoParts,getCairoStartOfToday} from "@/lib/cairo-time";
+import {expireHolds} from "@/lib/holds";
 import { salesPerformance } from "@/lib/sales-performance";
 // ============================================================
 // SkyLux Properties × B-Blox — Unified CRM Database Queries
@@ -21,7 +23,7 @@ import {
   type SkyLuxLostReason,
   type SkyLuxWhatsappTemplate,
 } from "@/db/schema";
-import { desc, eq, asc } from "drizzle-orm";
+import { desc, eq, asc, and, inArray } from "drizzle-orm";
 import { normalizeToSkyLuxStage, SKYLUX_STAGE_DEFINITIONS } from "@/lib/skylux-stages";
 
 export const DEFAULT_LOST_REASONS: SkyLuxLostReason[] = [
@@ -57,8 +59,8 @@ export const DEFAULT_WHATSAPP_TEMPLATES: SkyLuxWhatsappTemplate[] = [
   },
 ];
 
-export async function getOrCreateSkyLuxSettings() {
-  const [existing] = await db
+export async function getOrCreateSkyLuxSettings(conn: Pick<typeof db,"select"|"insert"|"update">=db) {
+  const [existing] = await conn
     .select()
     .from(skyluxSettings)
     .where(eq(skyluxSettings.id, "default"))
@@ -78,15 +80,15 @@ export async function getOrCreateSkyLuxSettings() {
     };
   }
 
-  const allAgents = await db
+  const allAgents = await conn
     .select()
     .from(user)
     .where(eq(user.isActive, true));
   const agentOrder = allAgents
-    .filter((u) => u.role === "ADMIN")
+    .filter((u) => ["SALES","AGENT"].includes(u.role))
     .map((u) => u.id);
 
-  const [created] = await db
+  const [created] = await conn
     .insert(skyluxSettings)
     .values({
       id: "default",
@@ -120,12 +122,12 @@ export async function getOrCreateSkyLuxSettings() {
   };
 }
 
-export async function pickNextRoundRobinAgent(): Promise<{ id: string; name: string } | null> {
-  const settings = await getOrCreateSkyLuxSettings();
-  const allUsers = await db.select().from(user).where(eq(user.isActive, true));
-  const activeAgents = allUsers.filter((u) => u.role === "ADMIN");
+export async function pickNextRoundRobinAgent(conn: Pick<typeof db,"select"|"insert"|"update">=db): Promise<{ id: string; name: string } | null> {
+  const settings = await getOrCreateSkyLuxSettings(conn);
+  const allUsers = await conn.select().from(user).where(eq(user.isActive, true));
+  const activeAgents = allUsers.filter((u) => ["SALES","AGENT"].includes(u.role));
   if (activeAgents.length === 0) {
-    const fallback = allUsers[0];
+    const fallback = allUsers.find(u=>["MANAGER","ADMIN","SUPER_ADMIN"].includes(u.role));
     return fallback ? { id: fallback.id, name: fallback.name } : null;
   }
 
@@ -142,8 +144,8 @@ export async function pickNextRoundRobinAgent(): Promise<{ id: string; name: str
   if (settings.skipAgentsOnLeave) {
     const todayStr = new Date().toISOString().slice(0, 10);
     const [leaves, employees] = await Promise.all([
-      db.select().from(hrLeaveRequests).where(eq(hrLeaveRequests.status, "APPROVED")),
-      db.select().from(hrEmployees),
+      conn.select().from(hrLeaveRequests).where(eq(hrLeaveRequests.status, "APPROVED")),
+      conn.select().from(hrEmployees),
     ]);
     const onLeaveUserIds = new Set<string>();
     for (const lv of leaves) {
@@ -165,7 +167,7 @@ export async function pickNextRoundRobinAgent(): Promise<{ id: string; name: str
   const chosenId = candidateIds[idx];
   const chosen = activeAgents.find((a) => a.id === chosenId) || activeAgents[0];
 
-  await db
+  await conn
     .update(skyluxSettings)
     .set({ roundRobinIndex: idx + 1, updatedAt: new Date() })
     .where(eq(skyluxSettings.id, "default"));
@@ -193,7 +195,7 @@ export async function getSkyLuxDashboardData(options: {
       : new Date(0);
 
   const [allLeads, allTasks, allContracts, allUsers] = await Promise.all([
-    db.select().from(businessRequests).orderBy(desc(businessRequests.createdAt)),
+    db.select().from(businessRequests).where(eq(businessRequests.isArchived, false)).orderBy(desc(businessRequests.createdAt)),
     db.select().from(crmTasks).orderBy(asc(crmTasks.dueAt)),
     db.select().from(financeContracts).orderBy(desc(financeContracts.createdAt)),
     db.select().from(user).where(eq(user.isActive, true)),
@@ -249,7 +251,7 @@ export async function getSkyLuxDashboardData(options: {
   const visibleAgents = allUsers.filter((u) => {
     if (u.role === "DEV_ADMIN") return false;
     if (options.scopedAgentId) return u.id === options.scopedAgentId;
-    return u.role === "ADMIN" || allLeads.some((l) => l.assignedTo === u.id);
+    return ["SALES","AGENT"].includes(u.role) || allLeads.some((l) => l.assignedTo === u.id);
   });
 
   const agentBoard = visibleAgents.map((ag) => {
@@ -329,18 +331,18 @@ export async function getSkyLuxDashboardData(options: {
   };
 }
 
-export async function getSkyLuxPipelineData(scopedAgentId?: string) {
+export async function getSkyLuxPipelineData(scope:string[]|null) {
   const [allLeads, allUsers, allUnits] = await Promise.all([
-    db.select().from(businessRequests).orderBy(desc(businessRequests.updatedAt)),
-    db.select().from(user).where(eq(user.isActive, true)),
+    db.select().from(businessRequests).where(eq(businessRequests.isArchived, false)).orderBy(desc(businessRequests.updatedAt)),
+    db.select().from(user).where(and(eq(user.isActive,true),scope?inArray(user.id,scope):undefined)),
     db.select().from(reUnits).where(eq(reUnits.status, "AVAILABLE")),
   ]);
 
   const userMap = new Map(allUsers.map((u) => [u.id, u.name.split(" (")[0]]));
   const now = Date.now();
 
-  const leads = (scopedAgentId
-    ? allLeads.filter((l) => l.assignedTo === scopedAgentId)
+  const leads = (scope
+    ? allLeads.filter((l) => scope.includes(l.assignedTo||""))
     : allLeads
   ).map((l) => {
     const stage = normalizeToSkyLuxStage(l.status);
@@ -357,8 +359,8 @@ export async function getSkyLuxPipelineData(scopedAgentId?: string) {
       requestId: l.requestId,
       name: l.name,
       phone: l.phone,
-      area: l.area || "Future City",
-      unitType: l.unitType || l.spaceRequirement || "Apartment",
+      area: l.area || "—",
+      unitType: l.unitType || l.spaceRequirement || "—",
       budgetLabel: l.budgetLabel || "",
       eoiAmount: l.eoiAmount ? Number(l.eoiAmount) : 0,
       stage,
@@ -379,7 +381,7 @@ export async function getSkyLuxPipelineData(scopedAgentId?: string) {
     agents: allUsers
       .filter((u) => u.role !== "DEV_ADMIN")
       .map((u) => ({ id: u.id, name: u.name.split(" (")[0] })),
-    availableUnits: allUnits.map((u) => ({
+    availableUnits: allUnits.filter(u => u.status === "AVAILABLE").map((u) => ({
       id: u.id,
       title: u.unitTitle || `${u.unitType || "Unit"} ${u.unitCode}`,
       unitCode: u.unitCode,
@@ -390,12 +392,13 @@ export async function getSkyLuxPipelineData(scopedAgentId?: string) {
   };
 }
 
-export async function getSkyLuxInventoryFull() {
+export async function getSkyLuxInventoryFull(scope:string[]|null=null) {
+  await expireHolds();
   const [developers, sectors, units, leads, settings] = await Promise.all([
     db.select().from(reDevelopers).orderBy(asc(reDevelopers.id)),
     db.select().from(reSectors).orderBy(asc(reSectors.id)),
     db.select().from(reUnits).orderBy(asc(reUnits.id)),
-    db.select().from(businessRequests).orderBy(desc(businessRequests.createdAt)),
+    db.select().from(businessRequests).where(and(eq(businessRequests.isArchived,false),scope?inArray(businessRequests.assignedTo,scope):undefined)).orderBy(desc(businessRequests.createdAt)),
     getOrCreateSkyLuxSettings(),
   ]);
 
@@ -441,8 +444,8 @@ export async function getSkyLuxInventoryFull() {
   };
 }
 
-export async function getSkyLuxUnitCardById(unitId: number) {
-  const full = await getSkyLuxInventoryFull();
+export async function getSkyLuxUnitCardById(unitId: number,scope:string[]|null=null) {
+  const full = await getSkyLuxInventoryFull(scope);
   const unit = full.units.find((u) => u.id === unitId);
   if (!unit) return null;
 
@@ -470,21 +473,21 @@ export async function getSkyLuxUnitCardById(unitId: number) {
   };
 }
 
-export async function getSkyLuxDealsFull(scopedAgentId?: string) {
+export async function getSkyLuxDealsFull(scope: string[] | null, external: boolean, paymentsOnly: boolean) {
   const [contracts, installments, developers, units, leads, users, settings] = await Promise.all([
     db.select().from(financeContracts).orderBy(desc(financeContracts.createdAt)),
     db.select().from(financeInstallments).orderBy(asc(financeInstallments.installmentNo)),
     db.select().from(reDevelopers),
     db.select().from(reUnits),
-    db.select().from(businessRequests),
+    db.select().from(businessRequests).where(and(eq(businessRequests.isArchived, false), scope ? inArray(businessRequests.assignedTo, scope) : undefined)),
     db.select().from(user).where(eq(user.isActive, true)),
     getOrCreateSkyLuxSettings(),
   ]);
 
   const devMap = new Map(developers.map((d) => [d.id, d]));
 
-  const filteredContracts = scopedAgentId
-    ? contracts.filter((c) => c.agentUserId === scopedAgentId)
+  const filteredContracts = scope && !paymentsOnly
+    ? contracts.filter((c) => scope.includes(c.agentUserId ?? ""))
     : contracts;
 
   const deals = filteredContracts.map((c) => {
@@ -506,6 +509,7 @@ export async function getSkyLuxDealsFull(scopedAgentId?: string) {
 
     return {
       ...c,
+      documents:external?[]:c.documents,
       unitPriceNum,
       eoiAmountNum: Number(c.eoiAmount || 0),
       reservationAmountNum: Number(c.reservationAmount || 0),
@@ -514,7 +518,8 @@ export async function getSkyLuxDealsFull(scopedAgentId?: string) {
       totalCommission,
       agentSharePct,
       agentCommission,
-      skyluxNetCommission,
+      skyluxNetCommission: external ? 0 : skyluxNetCommission,
+      ...(external ? {commissionRate: "0", commissionAmount: "0", agentSharePercent: "0", commRate: 0, totalCommission: 0, agentSharePct: 0} : {}),
       developerName: dev?.nameEn || c.projectName,
       payments: dealPayments,
     };
@@ -522,15 +527,15 @@ export async function getSkyLuxDealsFull(scopedAgentId?: string) {
 
   return {
     deals,
-    leads: leads.map((l) => ({
+    leads: (paymentsOnly ? [] : leads).map((l) => ({
       id: l.id,
       name: l.name,
       phone: l.phone,
-      area: l.area || "Madinaty",
+      area: l.area || "—",
       assignedTo: l.assignedTo,
     })),
     availableUnits: units
-      .filter((u) => u.status !== "SOLD")
+      .filter((u) => u.status === "AVAILABLE")
       .map((u) => ({
         id: u.id,
         unitCode: u.unitCode,
@@ -546,19 +551,19 @@ export async function getSkyLuxDealsFull(scopedAgentId?: string) {
   };
 }
 
-export async function getSkyLuxTasksFull(scopedAgentId?: string) {
+export async function getSkyLuxTasksFull(scope:string[]|null) {
   const [tasks, leads, users] = await Promise.all([
     db.select().from(crmTasks).orderBy(asc(crmTasks.dueAt)),
-    db.select().from(businessRequests).orderBy(desc(businessRequests.createdAt)),
-    db.select().from(user).where(eq(user.isActive, true)),
+    db.select().from(businessRequests).where(and(eq(businessRequests.isArchived,false),scope?inArray(businessRequests.assignedTo,scope):undefined)).orderBy(desc(businessRequests.createdAt)),
+    db.select().from(user).where(and(eq(user.isActive,true),scope?inArray(user.id,scope):undefined)),
   ]);
 
-  const scoped = scopedAgentId
-    ? tasks.filter((t) => t.assignedTo === scopedAgentId)
+  const scoped = scope
+    ? tasks.filter((t) => scope.includes(t.assignedTo||""))
     : tasks;
 
   const now = new Date();
-  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const startOfToday = getCairoStartOfToday(now);
   const endOfToday = new Date(startOfToday.getTime() + 86400000);
   const endOfWeek = new Date(startOfToday.getTime() + 7 * 86400000);
 
@@ -577,8 +582,8 @@ export async function getSkyLuxTasksFull(scopedAgentId?: string) {
     return {
       ...t,
       dueAtIso: due.toISOString(),
-      dateKey: due.toISOString().slice(0, 10),
-      timeStr: due.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" }),
+      dateKey: getCairoParts(due).dateStr,
+      timeStr: due.toLocaleTimeString("en-GB", { timeZone:"Africa/Cairo", hour: "2-digit", minute: "2-digit" }),
       isLate,
       isDueToday,
       isThisWeek,
@@ -598,7 +603,7 @@ export async function getSkyLuxTasksFull(scopedAgentId?: string) {
       id: l.id,
       name: l.name,
       phone: l.phone,
-      area: l.area || "Madinaty",
+      area: l.area || "—",
       assignedTo: l.assignedTo,
     })),
     agents: users
@@ -614,7 +619,7 @@ export async function getSkyLuxReportsFull(filters?: {
 }) {
   const [campaigns, allLeads, allContracts, allUsers] = await Promise.all([
     db.select().from(crmCampaigns).orderBy(desc(crmCampaigns.leadsCount)),
-    db.select().from(businessRequests).orderBy(desc(businessRequests.createdAt)),
+    db.select().from(businessRequests).where(eq(businessRequests.isArchived, false)).orderBy(desc(businessRequests.createdAt)),
     db.select().from(financeContracts),
     db.select().from(user).where(eq(user.isActive, true)),
   ]);
@@ -665,7 +670,7 @@ export async function getSkyLuxReportsFull(filters?: {
 }
 
 
-export async function getSalesPerformanceData() {
+export async function getSalesPerformanceData(scope:string[]|null=null) {
   const [leads, agents, contracts] = await Promise.all([
     db.select({
       createdAt: businessRequests.createdAt,
@@ -673,14 +678,14 @@ export async function getSalesPerformanceData() {
       assignedTo: businessRequests.assignedTo,
       replyMinutes: businessRequests.replyMinutes,
       siteVisitAt: businessRequests.siteVisitAt,
-    }).from(businessRequests),
+    }).from(businessRequests).where(and(eq(businessRequests.isArchived,false),scope?inArray(businessRequests.assignedTo,scope):undefined)),
     db.select({ id: user.id, name: user.name, role: user.role })
-      .from(user).where(eq(user.isActive, true)),
+      .from(user).where(and(eq(user.isActive,true),scope?inArray(user.id,scope):undefined)),
     db.select({
       createdAt: financeContracts.createdAt,
       agentUserId: financeContracts.agentUserId,
       dealStage: financeContracts.dealStage,
-    }).from(financeContracts),
+    }).from(financeContracts).where(scope?inArray(financeContracts.agentUserId,scope):undefined),
   ]);
   return { leads, agents, contracts };
 }

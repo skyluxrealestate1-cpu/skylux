@@ -1,5 +1,7 @@
 "use client";
 
+import {holdUnit} from "@/app/admin/media-actions";
+import InventoryMedia from "@/components/admin/InventoryMedia";
 import SkySelect from "@/components/admin/SkySelect";
 import React, { useState, useRef } from "react";
 import Link from "next/link";
@@ -49,6 +51,7 @@ interface InventoryClientProps {
       id: number;
       developerId: number;
       sectorId: number;
+      holdBy?:string|null; holdUntil?:Date|null; photos?:string[]|null; floorPlanUrl?:string|null;
       unitCode: string;
       displayTitle: string;
       areaName: string | null;
@@ -71,10 +74,10 @@ interface InventoryClientProps {
       budgetLabel: string;
     }>;
   };
-  isManager: boolean;
+  viewerId:string; canHold:boolean; isManager: boolean;
 }
 
-export default function InventoryClient({ data }: InventoryClientProps) {
+export default function InventoryClient({ data,isManager,viewerId,canHold }: InventoryClientProps) {
   const { language } = useLanguage();
   const isAr = language === "ar";
   const router = useRouter();
@@ -88,6 +91,9 @@ export default function InventoryClient({ data }: InventoryClientProps) {
   const [areaFilter, setAreaFilter] = useState("");
   const [typeFilter, setTypeFilter] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
+  const [minSize,setMinSize]=useState("");
+  const [rooms,setRooms]=useState("");
+  const [delivery,setDelivery]=useState("");
   const [maxBudgetM, setMaxBudgetM] = useState("");
 
   const [selectedUnitId, setSelectedUnitId] = useState<number | null>(
@@ -101,18 +107,19 @@ export default function InventoryClient({ data }: InventoryClientProps) {
   const [pickedLeadId, setPickedLeadId] = useState<number>(
     data.openLeads[0]?.id || 0
   );
-  const [reservationAmt, setReservationAmt] = useState("500000");
+  const [reservationAmt, setReservationAmt] = useState("");
 
   // New Unit fields
   const [uCode, setUCode] = useState("");
   const [uTitle, setUTitle] = useState("");
   const [uArea, setUArea] = useState("Madinaty");
   const [uType, setUType] = useState("Apartment");
-  const [uBeds, setUBeds] = useState("3");
-  const [uSqm, setUSqm] = useState("165");
-  const [uPrice, setUPrice] = useState("7200000");
-  const [uDelivery, setUDelivery] = useState("2028");
-  const [uPlan, setUPlan] = useState("10% down, 8 years");
+  const [uBeds, setUBeds] = useState("");
+  const [uSqm, setUSqm] = useState("");
+  const [uFloor,setUFloor]=useState("");
+  const [uPrice, setUPrice] = useState("");
+  const [uDelivery, setUDelivery] = useState("");
+  const [uPlan, setUPlan] = useState("");
   const [uPhoto, setUPhoto] = useState("");
 
   const [busy, setBusy] = useState(false);
@@ -127,6 +134,9 @@ export default function InventoryClient({ data }: InventoryClientProps) {
       return false;
     if (statusFilter && u.status.toUpperCase() !== statusFilter.toUpperCase())
       return false;
+    if(minSize&&u.areaSqm<Number(minSize))return false;
+    if(rooms&&u.bedrooms!==Number(rooms))return false;
+    if(delivery&&(!u.deliveryYear||Number(u.deliveryYear)>Number(delivery)))return false;
     if (maxBudgetM && u.priceNum > Number(maxBudgetM) * 1_000_000) return false;
     return true;
   });
@@ -149,7 +159,8 @@ export default function InventoryClient({ data }: InventoryClientProps) {
         setUPhoto(j.url);
         setToast(isAr ? "تم رفع صورة الوحدة إلى Supabase Storage" : "Uploaded unit photo to Supabase Storage.");
       }
-    } catch {}
+      else throw Error("Image upload failed");
+    } catch {setToast(isAr?"فشل رفع الصورة":"Image upload failed");}
     setBusy(false);
   };
 
@@ -158,13 +169,13 @@ export default function InventoryClient({ data }: InventoryClientProps) {
     if (!uCode.trim()) return;
     setBusy(true);
     const res = await createSkyLuxUnitAction({
-      unitCode: uCode,
+      unitCode: uCode,floor:Number(uFloor),
       unitTitle: uTitle || `${uType} ${uCode}`,
       areaName: uArea,
       unitType: uType,
-      bedrooms: Number(uBeds || 3),
-      areaSqm: Number(uSqm || 165),
-      price: Number(uPrice || 7200000),
+      bedrooms: Number(uBeds),
+      areaSqm: Number(uSqm),
+      price: Number(uPrice),
       deliveryYear: uDelivery,
       paymentPlanSummary: uPlan,
       photoUrl: uPhoto || undefined,
@@ -193,19 +204,20 @@ export default function InventoryClient({ data }: InventoryClientProps) {
       const ws = wb.Sheets[wb.SheetNames[0]];
       const json = XLSX.utils.sheet_to_json<Record<string, unknown>>(ws);
       const rows = json.map((r) => ({
-        unitCode: String(r.UnitCode || r.Code || r.Unit || `U-${Math.floor(100 + Math.random() * 900)}`),
+        sectorId:Number(r.SectorId||selectedSectorId),floor:Number(r.Floor??0),
+        unitCode: String(r.UnitCode || r.Code || r.Unit || ""),
         unitTitle: String(r.Title || r.Unit || ""),
-        areaName: String(r.Area || "Madinaty"),
-        unitType: String(r.Type || "Apartment"),
-        areaSqm: Number(r.Size || r.AreaSqm || 160),
-        bedrooms: Number(r.Bedrooms || 3),
-        price: Number(r.Price || 7200000),
-        deliveryYear: String(r.Delivery || "2028"),
-        paymentPlan: String(r.Plan || "10% down, 8 years"),
+        areaName: String(r.Area||""),
+        unitType: String(r.Type||""),
+        areaSqm: Number(r.Size || r.AreaSqm),
+        bedrooms: Number(r.Bedrooms||0),
+        price: Number(r.Price),
+        deliveryYear: String(r.Delivery||""),
+        paymentPlan: String(r.Plan||""),
       }));
       const res = await importDeveloperPriceListAction(rows);
       if (res.success && res.data) {
-        setToast(`Imported ${res.data.imported} units from developer price list.`);
+        setToast(`Imported ${res.data.imported} of ${rows.length}. Check project, code, type, area, size and price for skipped rows.`);
         router.refresh();
       }
     } catch {
@@ -238,7 +250,7 @@ export default function InventoryClient({ data }: InventoryClientProps) {
     const res = await reserveUnitForBuyerAction({
       unitId: selectedUnit.id,
       leadId: pickedLeadId,
-      reservationAmount: Number(reservationAmt || 500000),
+      reservationAmount: Number(reservationAmt),
     });
     setBusy(false);
     if (res.success) {
@@ -294,6 +306,11 @@ export default function InventoryClient({ data }: InventoryClientProps) {
         </div>
       </div>
 
+      <div className="flex gap-2 flex-wrap">
+        <input type="number" min="0" className="field-input" placeholder={isAr?"أقل مساحة":"Min area m²"} value={minSize} onChange={e=>setMinSize(e.target.value)}/>
+        <input type="number" min="0" className="field-input" placeholder={isAr?"عدد الغرف":"Bedrooms"} value={rooms} onChange={e=>setRooms(e.target.value)}/>
+        <input type="number" min="2000" className="field-input" placeholder={isAr?"التسليم حتى":"Deliver by year"} value={delivery} onChange={e=>setDelivery(e.target.value)}/>
+      </div>
       {/* Toolbar: 2 Filters | 4 Upload price list | 3 + Unit (PDF Page 13) */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2.5">
@@ -393,6 +410,7 @@ export default function InventoryClient({ data }: InventoryClientProps) {
           >
             <option value="">{isAr ? "كل الحالات" : "All statuses"}</option>
             <option value="AVAILABLE">Available</option>
+            <option value="HELD">{isAr?"حجز مؤقت":"Held"}</option>
             <option value="RESERVED">Reserved</option>
             <option value="SOLD">Sold</option>
           </SkySelect>
@@ -567,6 +585,14 @@ export default function InventoryClient({ data }: InventoryClientProps) {
       )}
 
       {/* Bottom Selected Unit Action Bar: Selected: Apartment B12-304 | 5 Share | 6 Reserve (PDF Page 13) */}
+      {canHold&&selectedUnit?.status==="AVAILABLE"&&<div className="flex items-center gap-3">
+        {[30,120,1440].map(n=><button key={n} className="border rounded px-3 py-2" onClick={async()=>{try{await holdUnit(selectedUnit.id,n);router.refresh()}catch{setToast(isAr?"تعذر الحجز":"Hold failed")}}}>{isAr?"حجز مؤقت":"Hold"} · {n} {isAr?"دقيقة":"min"}</button>)}
+      </div>}
+      {selectedUnit?.holdUntil&&<p>{isAr?"محجوز حتى":"Held until"} {new Date(selectedUnit.holdUntil).toLocaleString(isAr?"ar-EG":"en-GB",{timeZone:"Africa/Cairo"})}</p>}
+      {selectedUnit&&<details key={selectedUnit.id}><summary>{selectedUnit.unitCode} · {isAr?"صور الوحدة والمخطط":"Photos and floor plan"}</summary>
+        <InventoryMedia kind="photos" id={selectedUnit.id} initial={selectedUnit.photos||[]} editable={isManager}/>
+        <InventoryMedia kind="plan" id={selectedUnit.id} initial={selectedUnit.floorPlanUrl?[selectedUnit.floorPlanUrl]:[]} editable={isManager}/>
+      </details>}
       {selectedUnit && (
         <div className="sticky bottom-16 md:bottom-4 z-20 p-4 rounded-2xl bg-surface border-2 border-[#D4AF37]/60 shadow-xl flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
@@ -599,7 +625,7 @@ export default function InventoryClient({ data }: InventoryClientProps) {
             {/* 6 Reserve */}
             <button
               type="button"
-              disabled={selectedUnit.status !== "AVAILABLE"}
+              disabled={!canHold||(selectedUnit.status !== "AVAILABLE" && !(selectedUnit.status==="HELD"&&selectedUnit.holdBy===viewerId))}
               onClick={() => setReserveOpen(true)}
               className="btn-sky-navy px-4 py-2 text-xs inline-flex items-center gap-2 disabled:opacity-40"
             >
@@ -622,7 +648,10 @@ export default function InventoryClient({ data }: InventoryClientProps) {
             </h3>
 
             <div className="grid grid-cols-2 gap-3">
-              <div>
+              <label>{isAr?"المشروع":"Project"}<select className="field-input" required value={selectedSectorId||""} onChange={e=>{const sector=data.sectors.find(v=>v.id===Number(e.target.value));setSelectedSectorId(sector?.id||null);setSelectedDevId(sector?.developerId||null)}}>
+                <option value="">—</option>{data.sectors.map(v=><option key={v.id} value={v.id}>{isAr?v.nameAr:v.nameEn}</option>)}</select></label>
+                <label>{isAr?"الدور":"Floor"}<input className="field-input" type="number" required value={uFloor} onChange={e=>setUFloor(e.target.value)}/></label>
+                <div>
                 <label className="block text-xs font-semibold text-muted mb-1">Unit code *</label>
                 <input
                   type="text"

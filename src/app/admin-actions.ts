@@ -2,7 +2,7 @@
 
 import { requirePermission, requireAuth } from "@/lib/auth/permissions";
 import {
-  changeBusinessRequestStatus,
+
   changeBusinessRequestPriority,
   assignBusinessRequest,
   updateBusinessRequestFollowUp,
@@ -25,63 +25,19 @@ export async function updateLeadStatusAction(
   leadId: number,
   status: LeadStatus
 ): Promise<ActionResult> {
-  try {
-    const { user } = await requirePermission("leads.change_status");
-    const lead = await getBusinessRequestById(leadId);
-    if (!lead) return { success: false, error: "Lead not found" };
-
-    // Role-based check: regular admin can only modify assigned leads
-    if (user.role !== "SUPER_ADMIN" && user.role !== "DEV_ADMIN" && lead.assignedTo !== user.id) {
-      return { success: false, error: "Unauthorized: You can only modify leads assigned to you." };
-    }
-
-    const oldStatus = lead.status;
-    await changeBusinessRequestStatus(leadId, status);
-
-    await logActivity({
-      adminId: user.id,
-      leadId,
-      action: "lead.status_changed",
-      metadata: { from: oldStatus, to: status, requestId: lead.requestId },
-    });
-
-    const oldStatusAr = translateLeadStatus(oldStatus, true);
-    const newStatusAr = translateLeadStatus(status, true);
-
-    await dispatchNotification({
-      type: "STATUS_CHANGED",
-      leadId,
-      actorId: user.id,
-      targetUserIds: lead.assignedTo ? [lead.assignedTo] : [],
-      titleEn: "Status Updated",
-      titleAr: "تم تحديث مرحلة العميل",
-      messageEn: `${user.name || "Admin"} changed status of ${lead.companyName} (${lead.requestId}) from ${oldStatus} to ${status}`,
-      messageAr: `قام ${user.name || "المسؤول"} بتحديث مرحلة ${lead.companyName} (${lead.requestId}) من [${oldStatusAr}] إلى [${newStatusAr}]`,
-      link: `/admin/leads/${leadId}`,
-      includeSuperAdmins: true,
-      leadDetails: {
-        requestId: lead.requestId,
-        companyName: lead.companyName,
-        industry: lead.industry,
-        phone: lead.phone,
-        status,
-        priority: lead.priority,
-      },
-    });
-
-    revalidatePath(`/admin/leads/${leadId}`);
-    revalidatePath("/admin/leads");
-    revalidatePath("/admin/dashboard");
-    return { success: true };
-  } catch (err: unknown) {
-    const msg = err instanceof Error ? err.message : "Failed to update status";
-    return { success: false, error: msg };
-  }
+  const {moveLeadStageAction}=await import("@/app/admin/skylux-actions");
+  const {normalizeToSkyLuxStage}=await import("@/lib/skylux-stages");
+  return moveLeadStageAction({leadId,targetStage:normalizeToSkyLuxStage(status)});
 }
 
 /**
  * Update lead priority
  */
+async function canWorkWithLead(actor:{id:string;role:string},lead:{assignedTo:string|null;isArchived:boolean}){
+ const {getScopedTeamUserIds}=await import("@/lib/rbac");
+ const scope=await getScopedTeamUserIds(actor);
+ return !lead.isArchived&&(!scope||scope.includes(lead.assignedTo||""));
+}
 export async function updateLeadPriorityAction(
   leadId: number,
   priority: LeadPriority
@@ -92,7 +48,7 @@ export async function updateLeadPriorityAction(
     if (!lead) return { success: false, error: "Lead not found" };
 
     // Role-based check: regular admin can only modify assigned leads
-    if (user.role !== "SUPER_ADMIN" && user.role !== "DEV_ADMIN" && lead.assignedTo !== user.id) {
+    if (!await canWorkWithLead(user,lead)) {
       return { success: false, error: "Unauthorized: You can only modify leads assigned to you." };
     }
 
@@ -151,11 +107,13 @@ export async function updateLeadFollowUpAction(
     if (!lead) return { success: false, error: "Lead not found" };
 
     // Role-based check: regular admin can only modify assigned leads
-    if (user.role !== "SUPER_ADMIN" && user.role !== "DEV_ADMIN" && lead.assignedTo !== user.id) {
+    if (!await canWorkWithLead(user,lead)) {
       return { success: false, error: "Unauthorized: You can only modify leads assigned to you." };
     }
 
-    const followUpDate = followUpDateStr ? new Date(followUpDateStr) : null;
+    const {parseCairoLocalToDate,isPastInCairo}=await import("@/lib/cairo-time");
+    const followUpDate = followUpDateStr ? parseCairoLocalToDate(followUpDateStr) : null;
+    if(followUpDate&&(!Number.isFinite(followUpDate.getTime())||isPastInCairo(followUpDate,0)))throw new Error("Select a future date");
     await updateBusinessRequestFollowUp(leadId, followUpDate);
 
     await logActivity({
@@ -209,8 +167,12 @@ export async function assignLeadAction(
     const lead = await getBusinessRequestById(leadId);
     if (!lead) return { success: false, error: "Lead not found" };
 
-    if (user.role !== "SUPER_ADMIN" && user.role !== "DEV_ADMIN") {
-      return { success: false, error: "Unauthorized: Only Super Admins can assign leads." };
+    if (!await canWorkWithLead(user,lead)) {
+      return {success:false,error:"Lead outside your team"};
+    }
+    if(user.role==="MANAGER"){
+      const {getScopedTeamUserIds}=await import("@/lib/rbac");
+      if(!assignedTo||!(await getScopedTeamUserIds(user))?.includes(assignedTo))throw new Error("Choose a team member");
     }
 
     if (assignedTo) {
@@ -305,7 +267,7 @@ export async function addNoteAction(
     if (!lead) return { success: false, error: "Lead not found" };
 
     // Role-based check: regular admin can only modify assigned leads
-    if (user.role !== "SUPER_ADMIN" && user.role !== "DEV_ADMIN" && lead.assignedTo !== user.id) {
+    if (!await canWorkWithLead(user,lead)) {
       return { success: false, error: "Unauthorized: You can only add notes to leads assigned to you." };
     }
 
@@ -411,15 +373,15 @@ export async function deleteLeadAction(leadId: number): Promise<ActionResult> {
     const lead = await getBusinessRequestById(leadId);
     if (!lead) return { success: false, error: "Lead not found" };
 
-    if (user.role !== "SUPER_ADMIN" && user.role !== "DEV_ADMIN") {
-      return { success: false, error: "Unauthorized: Only Super Admins can delete leads." };
+    if (!["ADMIN","SUPER_ADMIN","DEV_ADMIN"].includes(user.role)) {
+      return { success: false, error: "Only administrators can archive leads." };
     }
 
-    await deleteBusinessRequest(leadId);
+    await deleteBusinessRequest(leadId, user.id);
 
     await logActivity({
       adminId: user.id,
-      action: "lead.deleted",
+      action: "lead.archived", leadId,
       metadata: { requestId: lead.requestId, companyName: lead.companyName },
     });
 
@@ -447,9 +409,9 @@ export async function updateAdminUserAction(
   try {
     const { user } = await requireAuth();
 
-    if (data.role && user.role !== "SUPER_ADMIN" && user.role !== "DEV_ADMIN") {
-      return { success: false, error: "Only SUPER_ADMIN can change roles" };
-    }
+    if (!["ADMIN","DEV_ADMIN","SUPER_ADMIN"].includes(user.role)) throw new Error("Forbidden");
+    if (data.role && (user.id===targetAdminId || !["ADMIN","MANAGER","SALES","AGENT","HR","FINANCE"].includes(data.role))) throw new Error("Invalid role change");
+    const {getDefaultPermissions}=await import("@/lib/auth/permissions");
     if (data.permissions && user.role !== "SUPER_ADMIN" && user.role !== "DEV_ADMIN") {
       await requirePermission("admins.manage_permissions");
     }
@@ -460,7 +422,7 @@ export async function updateAdminUserAction(
     const targetAdmin = await getAdminById(targetAdminId);
     if (!targetAdmin) return { success: false, error: "Admin not found" };
 
-    if (targetAdmin.role === "DEV_ADMIN" && user.role !== "DEV_ADMIN") {
+    if (["SUPER_ADMIN","DEV_ADMIN"].includes(targetAdmin.role) && user.role !== "DEV_ADMIN") {
       return { success: false, error: "Unauthorized: Protected account" };
     }
 
@@ -471,7 +433,7 @@ export async function updateAdminUserAction(
 
     await updateAdmin(targetAdminId, {
       ...data,
-      permissions: data.permissions as string[] | undefined,
+      permissions: data.role ? getDefaultPermissions(data.role) : data.permissions as string[] | undefined,
     });
 
     if (data.isActive === false) {
@@ -604,23 +566,17 @@ export async function createAdminUserAction(data: {
   name: string;
   email: string;
   password?: string;
-  role?: AdminRole;
+  role?: AdminRole; managerId?:string; phone?:string;
   sendInvitation?: boolean;
   appUrl?: string;
 }): Promise<ActionResult> {
   try {
     const { user: currentUser } = await requireAuth();
-    if (currentUser.role !== "SUPER_ADMIN" && currentUser.role !== "DEV_ADMIN") {
-      await requirePermission("admins.create");
-    }
-
+    if (!["ADMIN","DEV_ADMIN","SUPER_ADMIN","HR"].includes(currentUser.role)) throw new Error("Forbidden");
     const cleanEmail = data.email.trim().toLowerCase();
     const cleanName = data.name.trim();
-    const assignedRole = data.role || "ADMIN";
-    if (assignedRole === "DEV_ADMIN" && currentUser.role !== "DEV_ADMIN") {
-      return { success: false, error: "Unauthorized: Cannot create DEV_ADMIN account." };
-    }
-
+    const assignedRole=data.role||"SALES";
+    if (!["ADMIN","MANAGER","SALES","AGENT","HR","FINANCE"].includes(assignedRole) || (currentUser.role==="HR" && assignedRole==="ADMIN")) throw new Error("Invalid role");
     if (!cleanName || !cleanEmail) {
       return { success: false, error: "Staff name and valid Gmail address are required." };
     }
@@ -652,17 +608,16 @@ export async function createAdminUserAction(data: {
       (u) => u.email?.toLowerCase() === cleanEmail
     );
 
-    if (match) {
-      authUserId = match.id;
-      const { error: updateErr } = await supabaseAdmin.auth.admin.updateUserById(match.id, {
-        password: effectivePassword,
-        user_metadata: { name: cleanName, role: assignedRole },
-        email_confirm: true,
-      });
-      if (updateErr) {
-        console.warn("[createAdminUserAction] Update existing user warning:", updateErr);
-      }
-    } else {
+    const {hrEmployees}=await import("@/db/schema");
+    const {eq}=await import("drizzle-orm");
+    if(match || (await db.select({id:dbUserTable.id}).from(dbUserTable).where(eq(dbUserTable.email,cleanEmail))).length) return {success:false,error:"Email already registered."};
+    if(data.managerId){
+      const manager=await getAdminById(data.managerId);
+      if(!manager?.isActive||!["ADMIN","MANAGER","SUPER_ADMIN"].includes(manager.role)) throw new Error("Invalid manager");
+    }
+    const [employee]=await db.select().from(hrEmployees).where(eq(hrEmployees.email,cleanEmail));
+    if(employee?.userId) throw new Error("Employee already linked");
+    {
       const { data: createdAuth, error: createError } =
         await supabaseAdmin.auth.admin.createUser({
           email: cleanEmail,
@@ -679,30 +634,19 @@ export async function createAdminUserAction(data: {
       }
     }
 
-    // 2. Upsert staff user record into database
-    await db
-      .insert(dbUserTable)
-      .values({
-        id: authUserId,
-        name: cleanName,
-        email: cleanEmail,
-        emailVerified: true,
-        role: assignedRole,
-        permissions: getDefaultPermissions(assignedRole),
-        isActive: true,
-      })
-      .onConflictDoUpdate({
-        target: dbUserTable.email,
-        set: {
-          id: authUserId,
-          name: cleanName,
-          role: assignedRole,
-          permissions: getDefaultPermissions(assignedRole),
-          emailVerified: true,
-          isActive: true,
-          updatedAt: new Date(),
-        },
+    try {
+      await db.transaction(async tx=>{
+        await tx.insert(dbUserTable).values({id:authUserId,name:cleanName,email:cleanEmail,emailVerified:true,role:assignedRole,managerId:data.managerId||null,permissions:getDefaultPermissions(assignedRole),isActive:true});
+        if(employee){
+          const {and,isNull}=await import("drizzle-orm");
+          const updated=await tx.update(hrEmployees).set({userId:authUserId}).where(and(eq(hrEmployees.id,employee.id),isNull(hrEmployees.userId))).returning();
+          if(!updated.length) throw new Error("Employee already linked");
+        } else await tx.insert(hrEmployees).values({userId:authUserId,employeeCode:"SLX-"+authUserId.slice(0,8),fullName:cleanName,email:cleanEmail,phone:data.phone||"",department:assignedRole==="HR"?"HR_ADMIN":assignedRole==="FINANCE"?"FINANCE":"SALES_BROKERAGE",jobTitle:assignedRole,employmentType:assignedRole==="AGENT"?"COMMISSION_ONLY":"FULL_TIME",hireDate:new Intl.DateTimeFormat("en-CA",{timeZone:"Africa/Cairo"}).format(new Date())});
       });
+    } catch(error){
+      await supabaseAdmin.auth.admin.deleteUser(authUserId);
+      throw error;
+    }
 
     // 3. Upsert linked credential/google row into 'account' table
     try {
@@ -943,104 +887,54 @@ export async function updateSiteSettingsAction(data: {
 }
 
 /**
- * Create a new lead manually (Super Admin + Admin)
+ * Create a new Real Estate Buyer lead manually (Bug #1 & #6 — delegates to SkyLux real estate engine)
  */
 export async function createLeadAction(data: {
   name: string;
+  nameAr?: string;
   phone: string;
   secondaryPhone?: string;
   email?: string;
   whatsapp?: string;
-  companyName: string;
-  industry: string;
-  businessType: string;
+  area?: string;
+  unitType?: string;
+  bedrooms?: number | null;
+  budgetLabel?: string;
+  paymentMethod?: string;
+  source?: string;
+  assignedTo?: string;
+  companyName?: string;
+  industry?: string;
+  businessType?: string;
   preferredContact?: string;
   additionalNotes?: string;
   priority?: string;
   status?: string;
-  services?: string[];
-  spaceRequirement?: string;
-  workspaceDescription?: string;
-  brandStyles?: string[];
-  brandRequirements?: string[];
-  brandVision?: string;
 }): Promise<ActionResult & { leadId?: number; requestId?: string }> {
-  try {
-    const { user } = await requireAuth();
-
-    // Both ADMIN and SUPER_ADMIN can create leads
-    if (!["SUPER_ADMIN", "ADMIN", "DEV_ADMIN"].includes(user.role)) {
-      return { success: false, error: "Unauthorized: Insufficient permissions to create leads." };
-    }
-
-    if (!data.name?.trim()) return { success: false, error: "Contact name is required." };
-    if (!data.phone?.trim()) return { success: false, error: "Phone number is required." };
-    if (!data.companyName?.trim()) return { success: false, error: "Company name is required." };
-    if (!data.industry?.trim()) return { success: false, error: "Industry is required." };
-    if (!data.businessType?.trim()) return { success: false, error: "Business type is required." };
-
-    const { generateRequestId } = await import("@/lib/request-id");
-    const { createBusinessRequest } = await import("@/db/queries/business-requests");
-
-    const requestId = generateRequestId();
-
-    const created = await createBusinessRequest({
-      requestId,
-      name: data.name.trim(),
-      phone: data.phone.trim(),
-      secondaryPhone: data.secondaryPhone?.trim() || null,
-      email: data.email?.trim() || null,
-      whatsapp: data.whatsapp?.trim() || null,
-      companyName: data.companyName.trim(),
-      industry: data.industry.trim(),
-      businessType: data.businessType.trim(),
-      preferredContact: data.preferredContact || "Phone",
-      additionalNotes: data.additionalNotes?.trim() || null,
-      priority: (data.priority as "LOW" | "NORMAL" | "HIGH" | "URGENT") || "NORMAL",
-      status: (data.status as "NEW" | "CONTACTED" | "IN_PROGRESS") || "NEW",
-      source: "ADMIN_CREATED" as never,
-      assignedTo: user.id,
-      emailSent: false,
-      services: data.services && data.services.length > 0 ? data.services : null,
-      spaceRequirement: data.spaceRequirement?.trim() || null,
-      workspaceDescription: data.workspaceDescription?.trim() || null,
-      brandStyles: data.brandStyles && data.brandStyles.length > 0 ? data.brandStyles : null,
-      brandRequirements: data.brandRequirements && data.brandRequirements.length > 0 ? data.brandRequirements : null,
-      brandVision: data.brandVision?.trim() || null,
-    });
-
-    await logActivity({
-      adminId: user.id,
-      leadId: created.id,
-      action: "lead.created_manually",
-      metadata: {
-        requestId,
-        companyName: data.companyName,
-        createdBy: user.name || user.email,
-      },
-    });
-
-    await dispatchNotification({
-      type: "LEAD_CREATED",
-      leadId: created.id,
-      actorId: user.id,
-      targetUserIds: [],
-      titleEn: "Manual Lead Created",
-      titleAr: "إضافة عميل يدوياً",
-      messageEn: `${user.name || "Admin"} created lead: ${data.companyName} (${requestId})`,
-      messageAr: `قام ${user.name || "المسؤول"} بإنشاء طلب جديد: ${data.companyName} (${requestId})`,
-      link: `/admin/leads/${created.id}`,
-      includeSuperAdmins: true,
-    });
-
-    revalidatePath("/admin/leads");
-    revalidatePath("/admin/dashboard");
-
-    return { success: true, leadId: created.id, requestId };
-  } catch (err: unknown) {
-    const msg = err instanceof Error ? err.message : "Failed to create lead";
-    return { success: false, error: msg };
+  const { createSkyLuxLeadAction } = await import("@/app/admin/skylux-actions");
+  const res = await createSkyLuxLeadAction({
+    name: data.name,
+    nameAr: data.nameAr,
+    phone: data.phone,
+    email: data.email,
+    area: data.area || data.companyName || undefined,
+    unitType: data.unitType || data.businessType || undefined,
+    bedrooms: data.bedrooms ?? null,
+    budgetLabel: data.budgetLabel,
+    paymentMethod: data.paymentMethod,
+    source: data.source || "WALK_IN",
+    assignedTo: data.assignedTo,
+    notes: data.additionalNotes,
+  });
+  if (!res.success) {
+    return { success: false, error: res.error };
   }
+  const lead = res.data?.id ? await getBusinessRequestById(res.data.id) : null;
+  return {
+    success: true,
+    leadId: res.data?.id,
+    requestId: lead?.requestId,
+  };
 }
 
 /**
@@ -1099,13 +993,9 @@ export async function autoConfirmStaffUserAction(email: string): Promise<ActionR
 export async function demoQuickLoginAction(email: string): Promise<ActionResult> {
   try {
     const cleanEmail = email.trim().toLowerCase();
-    const allowed = [
-      "admin@enterprise-demo.com",
-      "sales@enterprise-demo.com",
-      "operations@enterprise-demo.com",
-    ];
+    const { DEMO_ALLOWED_EMAILS } = await import("@/lib/rbac-shared");
 
-    if (!allowed.includes(cleanEmail)) {
+    if (!(DEMO_ALLOWED_EMAILS as readonly string[]).includes(cleanEmail)) {
       return { success: false, error: "Unauthorized demo account." };
     }
 

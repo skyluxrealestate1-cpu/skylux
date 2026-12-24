@@ -14,10 +14,12 @@ import {
   Info,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
+import {getRoleLabel} from "@/lib/rbac-shared";
+import type {AdminRole} from "@/types";
 import AdminSelect from "@/components/admin/AdminSelect";
 import { useLanguage } from "@/components/LanguageContext";
 
-export default function CreateAdminModal() {
+export default function CreateAdminModal({managers=[],allowAdmin=false}:{managers?:{id:string;name:string}[];allowAdmin?:boolean}) {
   const { language } = useLanguage();
   const isArabic = language === "ar";
   const [isOpen, setIsOpen] = useState(false);
@@ -25,7 +27,8 @@ export default function CreateAdminModal() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
-  const [role, setRole] = useState<"ADMIN" | "SUPER_ADMIN">("ADMIN");
+  const [role, setRole] = useState<AdminRole>("SALES");
+  const [managerId,setManagerId]=useState("");
   const [sendInvitation, setSendInvitation] = useState(true);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -78,7 +81,7 @@ export default function CreateAdminModal() {
         name: name.trim(),
         email: email.trim(),
         password: password.trim() || undefined,
-        role,
+        role, managerId:managerId||undefined,
         sendInvitation,
         appUrl: typeof window !== "undefined" ? window.location.origin : undefined,
       });
@@ -112,7 +115,7 @@ export default function CreateAdminModal() {
         className="inline-flex items-center gap-2 bg-[#D4AF37] hover:bg-[#DEC164] text-[#0B1428] font-bold text-xs tracking-wider px-5 py-2.5 rounded-xl uppercase transition-all shadow-sm font-sans"
       >
         <UserPlus size={14} />
-        <span>{isArabic ? "إضافة مسؤول جديد" : "Create Admin"}</span>
+        <span>{isArabic ? "إضافة مستخدم" : "Add User"}</span>
       </button>
 
       {isOpen && (
@@ -241,27 +244,19 @@ export default function CreateAdminModal() {
 
               <div className="flex flex-col gap-1">
                 <label className="text-[11px] font-sans font-bold uppercase text-ink">
-                  {isArabic ? "مستوى الصلاحية" : "Role Tier"}
+                  {isArabic ? "مستوى الصلاحية" : "Role"}
                 </label>
                 <AdminSelect
                   value={role}
-                  options={[
-                    {
-                      value: "ADMIN",
-                      label: isArabic
-                        ? "مسؤول (أخصائي CRM ومتابعة)"
-                        : "ADMIN (Staff Specialist)",
-                    },
-                    {
-                      value: "SUPER_ADMIN",
-                      label: isArabic
-                        ? "مشرف عام (تحكم وإدارة كاملة)"
-                        : "SUPER_ADMIN (Full Control)",
-                    },
-                  ]}
-                  onChange={(val) => setRole(val as "ADMIN" | "SUPER_ADMIN")}
+                  options={["SALES","AGENT","MANAGER","HR","FINANCE",...(allowAdmin?["ADMIN"]:[])].map(value=>({value,label:getRoleLabel(value,isArabic)}))}
+                  onChange={val=>setRole(val as AdminRole)}
                 />
-              </div>
+                <label>{isArabic?"المدير المباشر":"Direct manager"}
+                  <select className="field-input" value={managerId} onChange={e=>setManagerId(e.target.value)}>
+                    <option value="">—</option>{managers.map(m=><option key={m.id} value={m.id}>{m.name}</option>)}
+                  </select>
+                </label>
+                </div>
 
               {/* Send Invitation Checkbox */}
               <div className="pt-2 border-t border-line">

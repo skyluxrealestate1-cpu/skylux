@@ -1,3 +1,4 @@
+import {getScopedTeamUserIds,normalizeSkyLuxRole} from "@/lib/rbac";
 import React from "react";
 import { redirect } from "next/navigation";
 import { getAdminSession } from "@/lib/auth/permissions";
@@ -14,10 +15,14 @@ export const metadata = {
 export default async function AdminDevelopersPage() {
   const session = await getAdminSession();
   if (!session) redirect("/admin/login");
+  const role=normalizeSkyLuxRole(session.user.role);
+  const scope=await getScopedTeamUserIds(session.user);
+  if(role==="HR")redirect("/admin/dashboard");
 
   const isSuperAdmin =
-    session.user.role === "SUPER_ADMIN" || session.user.role === "DEV_ADMIN";
+    role==="ADMIN"||role==="MANAGER";
 
+  if(role==="AGENT")redirect("/admin/inventory");
   const developers = await listDevelopersWithInventory();
 
   const areas = ["future-city-developments", "tmg-madinaty", "wesal-east-cairo"];

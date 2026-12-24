@@ -2,10 +2,13 @@
 
 // ============================================================
 // SkyLux Properties × B-Blox — Server Actions for All 10 Screens
+// Server-enforced 6-role RBAC, sequential stage gates (Bug #9),
+// unit locking (Bug #3), real unit prices (Bug #4), Cairo time (Bug #14/#16)
 // ============================================================
 import { db } from "@/db";
 import {
   businessRequests,
+  activityLogs,
   leadNotes,
   reDevelopers,
   reSectors,
@@ -13,6 +16,8 @@ import {
   financeContracts,
   financeInstallments,
   financeTransactions,
+  financeCommissions,
+  hrEmployees,
   crmTasks,
   crmCampaigns,
   skyluxSettings,
@@ -20,18 +25,27 @@ import {
   type SkyLuxLostReason,
   type SkyLuxWhatsappTemplate,
 } from "@/db/schema";
-import { eq, inArray } from "drizzle-orm";
-import { requireAuth } from "@/lib/auth/permissions";
+import { and, eq, inArray, ne } from "drizzle-orm";
+import { requireAuth, requirePermission } from "@/lib/auth/permissions";
 import { logActivity } from "@/db/queries/activity";
 import { dispatchNotification } from "@/db/queries/notifications";
 import { pickNextRoundRobinAgent, getOrCreateSkyLuxSettings } from "@/db/queries/skylux";
 import { normalizeToSkyLuxStage, getSkyLuxStageDef, formatEgpShort } from "@/lib/skylux-stages";
+import { checkStageGate, isTerminalStage } from "@/lib/stage-gates";
+import { getScopedTeamUserIds, normalizeSkyLuxRole } from "@/lib/rbac";
+import { validateEgyptOrIntlPhone, canonicalPhoneKey } from "@/lib/phone-validation";
+import {
+  parseCairoLocalToDate,
+  isPastInCairo,
+  formatCairoShortDay,
+  formatCairoTime,
+  getCairoParts,
+} from "@/lib/cairo-time";
 import type { ActionResult, SkyLuxStage } from "@/types";
 import { revalidatePath } from "next/cache";
 
-function normalizePhoneDigits(phone: string): string {
-  return (phone || "").replace(/\D/g, "").slice(-10);
-}
+type Actor = { id: string; name: string; email: string; role: string };
+type Lead = typeof businessRequests.$inferSelect;
 
 function revalidateAllCrmPaths(leadId?: number, unitId?: number) {
   revalidatePath("/admin/dashboard");
@@ -49,94 +63,187 @@ function revalidateAllCrmPaths(leadId?: number, unitId?: number) {
   if (unitId) revalidatePath(`/admin/inventory/${unitId}`);
 }
 
+function pickLang(lang: string | undefined, en: string, ar?: string) {
+  return lang === "ar" && ar ? ar : en;
+}
+
+/**
+ * Server-side lead ownership guard (Bug #5 + Section 3 RBAC).
+ * ADMIN: all leads · MANAGER: own + direct reports + unassigned · SALES/AGENT: own only · HR/FINANCE: no lead work.
+ */
+async function assertLeadAccess(actor: Actor, lead: Lead) {
+  const norm = normalizeSkyLuxRole(actor.role);
+  if (norm === "ADMIN") return;
+  if (norm === "HR" || norm === "FINANCE") {
+    throw new Error("Forbidden: your role cannot work on buyer leads.");
+  }
+  const scope = await getScopedTeamUserIds(actor);
+  if (scope === null) return;
+  if (norm === "MANAGER" && !lead.assignedTo) return;
+  if (!lead.assignedTo || !scope.includes(lead.assignedTo)) {
+    throw new Error("Forbidden: this buyer is assigned to another consultant.");
+  }
+}
+
+async function getLeadOr404(leadId: number) {
+  const [lead] = await db.select().from(businessRequests).where(eq(businessRequests.id, leadId)).limit(1);
+  return lead?.isArchived ? null : lead || null;
+}
+
+function clean(v: string | null | undefined): string | null {
+  const t = (v || "").trim();
+  return t ? t : null;
+}
+
 // ============================================================
 // 1. LEADS: CREATE (+ NEW LEAD), DUPLICATE CHECK, IMPORT & ASSIGN
 // ============================================================
 export async function createSkyLuxLeadAction(payload: {
   name: string;
+  nameAr?: string;
   phone: string;
   email?: string;
-  area: string;
+  area?: string;
   unitType?: string;
+  bedrooms?: number | null;
   budgetLabel?: string;
   budgetMin?: number;
   budgetMax?: number;
+  paymentMethod?: string;
   source?: string;
   campaign?: string;
   notes?: string;
   assignedTo?: string;
   nextStep?: string;
   allowDuplicate?: boolean;
+  lang?: "ar" | "en";
 }): Promise<ActionResult<{ id: number; matchedExisting?: boolean; matchedName?: string }>> {
   try {
-    const { user: actor } = await requireAuth();
+    const { user: actor } = await requirePermission("leads.create");
+    const norm = normalizeSkyLuxRole(actor.role);
     const cleanName = payload.name.trim();
-    const cleanPhone = payload.phone.trim();
-    if (!cleanName || !cleanPhone) {
-      return { success: false, error: "Buyer name and mobile number are required." };
+    if (!cleanName) {
+      return { success: false, error: pickLang(payload.lang, "Buyer name is required.", "اسم المشتري مطلوب.") };
     }
 
-    const digits = normalizePhoneDigits(cleanPhone);
-    const existingAll = await db.select().from(businessRequests);
+    // Bug #6: strict Egyptian / international phone validation on the server
+    const phoneCheck = validateEgyptOrIntlPhone(payload.phone);
+    if (!phoneCheck.valid) {
+      return {
+        success: false,
+        error: pickLang(payload.lang, phoneCheck.errorEn || "Invalid phone", phoneCheck.errorAr),
+      };
+    }
+    const cleanPhone = phoneCheck.normalized;
+    const key = phoneCheck.digitsKey;
+
+    const existingAll = await db
+      .select({
+        id: businessRequests.id,
+        name: businessRequests.name,
+        requestId: businessRequests.requestId,
+        phone: businessRequests.phone,
+        secondaryPhone: businessRequests.secondaryPhone,
+        whatsapp: businessRequests.whatsapp,
+      })
+      .from(businessRequests);
     const duplicate = existingAll.find(
       (l) =>
-        normalizePhoneDigits(l.phone) === digits ||
-        (l.secondaryPhone && normalizePhoneDigits(l.secondaryPhone) === digits)
+        canonicalPhoneKey(l.phone) === key ||
+        canonicalPhoneKey(l.whatsapp) === key ||
+        (l.secondaryPhone && canonicalPhoneKey(l.secondaryPhone) === key),
     );
 
+    if (duplicate) {
+      const scope = await getScopedTeamUserIds(actor);
+      const existing = await getLeadOr404(duplicate.id);
+      if (!existing || (scope && !scope.includes(existing.assignedTo || "")))
+        return {
+          success: false,
+          error: pickLang(
+            payload.lang,
+            "Number already registered. Contact a manager.",
+            "الرقم مسجل بالفعل. تواصل مع المدير.",
+          ),
+        };
+    }
     if (duplicate && !payload.allowDuplicate) {
       return {
         success: false,
-        error: `Repeated mobile number caught! ${duplicate.name} (${duplicate.requestId}) already uses ${duplicate.phone}.`,
+        error: pickLang(
+          payload.lang,
+          `Repeated mobile number: ${duplicate.name} (${duplicate.requestId}) already uses ${duplicate.phone}.`,
+          `رقم موبايل مكرر: ${duplicate.name} (${duplicate.requestId}) مسجل بنفس الرقم ${duplicate.phone}.`,
+        ),
         data: { id: duplicate.id, matchedExisting: true, matchedName: duplicate.name },
       };
     }
 
-    // Automatic Round-Robin Agent Assignment (PDF Page 2 Step 3)
-    let ownerId = payload.assignedTo || "";
+    // Owner resolution: SALES/AGENT always own their own leads; MANAGER may assign within team; ADMIN anyone.
+    let ownerId = "";
     let ownerName = actor.name.split(" (")[0];
-    if (!ownerId) {
-      if (actor.role === "ADMIN") {
-        ownerId = actor.id;
-      } else {
-        const picked = await pickNextRoundRobinAgent();
-        if (picked) {
-          ownerId = picked.id;
-          ownerName = picked.name.split(" (")[0];
-        }
+    if (norm === "SALES" || norm === "AGENT") {
+      ownerId = actor.id;
+    } else if (payload.assignedTo) {
+      const scope = await getScopedTeamUserIds(actor);
+      if (scope !== null && !scope.includes(payload.assignedTo)) {
+        return {
+          success: false,
+          error: pickLang(
+            payload.lang,
+            "You can only assign leads to your own team.",
+            "يمكنك إسناد العملاء لفريقك فقط.",
+          ),
+        };
       }
+      const [found] = await db.select().from(user).where(eq(user.id, payload.assignedTo)).limit(1);
+      if (!found?.isActive || ["HR", "FINANCE"].includes(found.role))
+        return { success: false, error: "Invalid sales employee." };
+      ownerId = found.id;
+      ownerName = found.name.split(" (")[0];
     } else {
-      const [found] = await db.select().from(user).where(eq(user.id, ownerId)).limit(1);
-      if (found) ownerName = found.name.split(" (")[0];
+      const picked = await pickNextRoundRobinAgent();
+      if (picked) {
+        ownerId = picked.id;
+        ownerName = picked.name.split(" (")[0];
+      } else {
+        ownerId = actor.id;
+      }
     }
 
     const reqId = `SLX-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`;
     const firstCallAt = new Date(Date.now() + 30 * 60000);
-    const timeStr = firstCallAt.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
-    const nextStepText = payload.nextStep?.trim() || `Call today ${timeStr}`;
+    const nextStepText = payload.nextStep?.trim() || `Call today ${formatCairoTime(firstCallAt)}`;
+
+    // Bug #10: never inject fake defaults — store null when not entered
+    const area = clean(payload.area);
+    const unitType = clean(payload.unitType);
+    const budgetLabel = clean(payload.budgetLabel);
 
     const [inserted] = await db
       .insert(businessRequests)
       .values({
         requestId: reqId,
         name: cleanName,
+        nameAr: clean(payload.nameAr),
         phone: cleanPhone,
         whatsapp: cleanPhone,
-        email: payload.email?.trim() || null,
-        companyName: `${cleanName} · ${payload.area || "Madinaty"}`,
-        industry: payload.area || "Madinaty",
-        businessType: payload.unitType || "Apartment, 3 bedrooms",
-        spaceRequirement: payload.unitType || "Apartment, 3 bedrooms",
-        area: payload.area || "Madinaty",
-        unitType: payload.unitType || "Apartment, 3 bedrooms",
-        budgetLabel: payload.budgetLabel || "EGP 6–8M",
-        budgetMin: payload.budgetMin ? String(payload.budgetMin) : "6000000",
-        budgetMax: payload.budgetMax ? String(payload.budgetMax) : "8000000",
+        email: clean(payload.email),
+        companyName: "",
+        industry: "",
+        businessType: "",
+        area,
+        unitType,
+        bedrooms: payload.bedrooms && payload.bedrooms > 0 ? Math.round(payload.bedrooms) : null,
+        paymentMethod: clean(payload.paymentMethod),
+        budgetLabel,
+        budgetMin: payload.budgetMin ? String(payload.budgetMin) : null,
+        budgetMax: payload.budgetMax ? String(payload.budgetMax) : null,
         source: payload.source || "WALK_IN",
-        campaign: payload.campaign || `${payload.area || "Madinaty"} campaign`,
-        additionalNotes: payload.notes || null,
+        campaign: clean(payload.campaign),
+        additionalNotes: clean(payload.notes),
         status: "NEW",
-        priority: "HIGH",
+        priority: "NORMAL",
         assignedTo: ownerId || null,
         assignedAt: new Date(),
         followUpAt: firstCallAt,
@@ -144,17 +251,16 @@ export async function createSkyLuxLeadAction(payload: {
       })
       .returning();
 
-    // Every open lead ALWAYS has a next step task!
     await db.insert(crmTasks).values({
       leadId: inserted.id,
       leadName: cleanName,
       leadPhone: cleanPhone,
-      area: payload.area || "Madinaty",
+      area,
       assignedTo: ownerId || actor.id,
       assignedName: ownerName,
       taskType: "CALL",
       title: `Call ${cleanName}`,
-      subtitle: `${payload.area || "Madinaty"} · first contact`,
+      subtitle: `${area || "—"} · first contact`,
       dueAt: firstCallAt,
       status: "OPEN",
     });
@@ -166,22 +272,22 @@ export async function createSkyLuxLeadAction(payload: {
       metadata: {
         requestId: reqId,
         buyer: cleanName,
-        area: payload.area,
+        area,
         source: payload.source || "WALK_IN",
         assignedAgent: ownerName,
       },
     });
 
-    if (ownerId) {
+    if (ownerId && ownerId !== actor.id) {
       await dispatchNotification({
         type: "LEAD_ASSIGNED",
         leadId: inserted.id,
         actorId: actor.id,
         targetUserIds: [ownerId],
         titleEn: `New Lead Assigned: ${cleanName}`,
-        titleAr: `تم إسناد عميل جديد: ${cleanName}`,
-        messageEn: `${cleanName} (${payload.area || "Madinaty"}) arrived via ${payload.source || "Walk-in"}. Next step: ${nextStepText}.`,
-        messageAr: `وصل العميل ${cleanName} (${payload.area || "مدينتي"}) وتم إسناده إليك. الخطوة التالية: ${nextStepText}.`,
+        titleAr: `تم إسناد عميل جديد: ${payload.nameAr?.trim() || cleanName}`,
+        messageEn: `${cleanName} (${area || "area not specified"}) arrived via ${payload.source || "Walk-in"}. Next step: ${nextStepText}.`,
+        messageAr: `وصل العميل ${payload.nameAr?.trim() || cleanName} (${area || "منطقة غير محددة"}) وتم إسناده إليك. الخطوة التالية: ${nextStepText}.`,
         link: `/admin/leads/${inserted.id}`,
         includeSuperAdmins: true,
       });
@@ -195,43 +301,39 @@ export async function createSkyLuxLeadAction(payload: {
 }
 
 export async function importSkyLuxLeadsAction(
-  rows: Array<{
-    name: string;
-    phone: string;
-    area?: string;
-    source?: string;
-    unitType?: string;
-    budget?: string;
-  }>
-): Promise<ActionResult<{ created: number; matched: number }>> {
+  rows: Array<{ name: string; phone: string; area?: string; source?: string; unitType?: string; budget?: string }>,
+): Promise<ActionResult<{ created: number; matched: number; rejected: number }>> {
   try {
-    const { user: actor } = await requireAuth();
+    const { user: actor } = await requirePermission("leads.create");
+    const norm = normalizeSkyLuxRole(actor.role);
     const existingAll = await db.select().from(businessRequests);
     const phoneMap = new Map(
-      existingAll.map((l) => [normalizePhoneDigits(l.phone), l])
+      existingAll.flatMap((l) =>
+        [l.phone, l.secondaryPhone, l.whatsapp].filter(Boolean).map((v) => [canonicalPhoneKey(v), l] as const),
+      ),
     );
 
     let created = 0;
     let matched = 0;
+    let rejected = 0;
 
     for (const r of rows) {
-      if (!r.name?.trim() || !r.phone?.trim()) continue;
-      const digits = normalizePhoneDigits(r.phone);
-      const match = phoneMap.get(digits);
+      if (!r.name?.trim()) continue;
+      const check = validateEgyptOrIntlPhone(r.phone);
+      if (!check.valid) {
+        rejected++;
+        continue;
+      }
+      const match = phoneMap.get(check.digitsKey);
       if (match) {
         matched++;
-        await db
-          .update(businessRequests)
-          .set({
-            area: r.area || match.area,
-            budgetLabel: r.budget || match.budgetLabel,
-            updatedAt: new Date(),
-          })
-          .where(eq(businessRequests.id, match.id));
         continue;
       }
 
-      const picked = await pickNextRoundRobinAgent();
+      const picked =
+        norm === "SALES" || norm === "AGENT"
+          ? { id: actor.id, name: actor.name }
+          : await pickNextRoundRobinAgent();
       const reqId = `SLX-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}-${created}`;
       const due = new Date(Date.now() + (created + 1) * 3600000);
       const [ins] = await db
@@ -239,14 +341,14 @@ export async function importSkyLuxLeadsAction(
         .values({
           requestId: reqId,
           name: r.name.trim(),
-          phone: r.phone.trim(),
-          whatsapp: r.phone.trim(),
-          companyName: `${r.name.trim()} · ${r.area || "Madinaty"}`,
-          industry: r.area || "Madinaty",
-          businessType: r.unitType || "Apartment",
-          area: r.area || "Madinaty",
-          unitType: r.unitType || "Apartment",
-          budgetLabel: r.budget || "EGP 6–8M",
+          phone: check.normalized,
+          whatsapp: check.normalized,
+          companyName: "",
+          industry: "",
+          businessType: "",
+          area: clean(r.area),
+          unitType: clean(r.unitType),
+          budgetLabel: clean(r.budget),
           source: r.source || "EXCEL_IMPORT",
           status: "NEW",
           priority: "NORMAL",
@@ -257,17 +359,17 @@ export async function importSkyLuxLeadsAction(
         })
         .returning();
 
-      phoneMap.set(digits, ins);
+      phoneMap.set(check.digitsKey, ins);
       await db.insert(crmTasks).values({
         leadId: ins.id,
         leadName: ins.name,
         leadPhone: ins.phone,
-        area: ins.area || "Madinaty",
+        area: ins.area,
         assignedTo: picked?.id || actor.id,
         assignedName: picked?.name.split(" (")[0] || actor.name.split(" (")[0],
         taskType: "CALL",
         title: `Call ${ins.name}`,
-        subtitle: `${ins.area || "Madinaty"} · imported lead`,
+        subtitle: `${ins.area || "—"} · imported lead`,
         dueAt: due,
         status: "OPEN",
       });
@@ -277,11 +379,11 @@ export async function importSkyLuxLeadsAction(
     await logActivity({
       adminId: actor.id,
       action: "lead.imported_excel",
-      metadata: { created, matchedByMobile: matched },
+      metadata: { created, matchedByMobile: matched, rejectedInvalidPhone: rejected },
     });
 
     revalidateAllCrmPaths();
-    return { success: true, data: { created, matched } };
+    return { success: true, data: { created, matched, rejected } };
   } catch (err) {
     return { success: false, error: err instanceof Error ? err.message : "Excel import failed" };
   }
@@ -289,42 +391,50 @@ export async function importSkyLuxLeadsAction(
 
 export async function bulkAssignSkyLuxLeadsAction(
   leadIds: number[],
-  targetAgentId: string
+  targetAgentId: string,
 ): Promise<ActionResult> {
   try {
-    const { user: actor } = await requireAuth();
-    if (actor.role !== "SUPER_ADMIN" && actor.role !== "DEV_ADMIN") {
-      return { success: false, error: "Only Sales Managers / Owners can reassign leads." };
-    }
+    const { user: actor } = await requirePermission("leads.assign");
     if (!leadIds.length || !targetAgentId) {
       return { success: false, error: "Select at least one lead and an agent." };
     }
 
+    const scope = await getScopedTeamUserIds(actor);
+    if (scope !== null && !scope.includes(targetAgentId)) {
+      return { success: false, error: "Managers can only reassign leads within their own team." };
+    }
+
     const [agent] = await db.select().from(user).where(eq(user.id, targetAgentId)).limit(1);
-    if (!agent) return { success: false, error: "Target agent not found." };
+    if (!agent || agent.isActive === false)
+      return { success: false, error: "Target agent not found or inactive." };
+    const agentRole = normalizeSkyLuxRole(agent.role);
+    if (agentRole === "HR" || agentRole === "FINANCE") {
+      return { success: false, error: "Leads can only be assigned to Sales, Agent or Manager accounts." };
+    }
 
-    await db
-      .update(businessRequests)
-      .set({
-        assignedTo: targetAgentId,
-        assignedAt: new Date(),
-        updatedAt: new Date(),
-      })
-      .where(inArray(businessRequests.id, leadIds));
+    if (scope !== null) {
+      const leads = await db.select().from(businessRequests).where(inArray(businessRequests.id, leadIds));
+      const outside = leads.filter((l) => l.assignedTo && !scope.includes(l.assignedTo));
+      if (outside.length > 0) {
+        return { success: false, error: "Some selected leads belong to another team." };
+      }
+    }
 
-    await db
-      .update(crmTasks)
-      .set({
-        assignedTo: targetAgentId,
-        assignedName: agent.name.split(" (")[0],
-        updatedAt: new Date(),
-      })
-      .where(inArray(crmTasks.leadId, leadIds));
+    await db.transaction(async (tx) => {
+      await tx
+        .update(businessRequests)
+        .set({ assignedTo: targetAgentId, assignedAt: new Date(), updatedAt: new Date() })
+        .where(inArray(businessRequests.id, leadIds));
 
+      await tx
+        .update(crmTasks)
+        .set({ assignedTo: targetAgentId, assignedName: agent.name.split(" (")[0], updatedAt: new Date() })
+        .where(and(inArray(crmTasks.leadId, leadIds), eq(crmTasks.status, "OPEN")));
+    });
     await logActivity({
       adminId: actor.id,
       action: "lead.assigned",
-      metadata: { leadIds, assignedTo: agent.name },
+      metadata: { leadIds, assignedTo: agent.name, assignedToId: agent.id },
     });
 
     revalidateAllCrmPaths();
@@ -344,20 +454,17 @@ export async function logLeadInteractionAction(payload: {
   durationMinutes?: number;
 }): Promise<ActionResult> {
   try {
-    const { user: actor } = await requireAuth();
-    const [lead] = await db
-      .select()
-      .from(businessRequests)
-      .where(eq(businessRequests.id, payload.leadId))
-      .limit(1);
+    const { user: actor } = await requirePermission("leads.add_notes");
+    const lead = await getLeadOr404(payload.leadId);
     if (!lead) return { success: false, error: "Lead not found." };
+    await assertLeadAccess(actor, lead);
 
     const prefix =
       payload.channel === "CALL"
         ? `Call${payload.durationMinutes ? `, ${payload.durationMinutes} min` : ""}: `
         : payload.channel === "WHATSAPP"
-        ? "WhatsApp: "
-        : "Note: ";
+          ? "WhatsApp: "
+          : "Note: ";
 
     await db.insert(leadNotes).values({
       leadId: lead.id,
@@ -371,14 +478,7 @@ export async function logLeadInteractionAction(payload: {
       currentStage === "NEW" && (payload.channel === "CALL" || payload.channel === "WHATSAPP");
 
     const replyMin =
-      lead.replyMinutes ||
-      Math.max(
-        3,
-        Math.min(
-          45,
-          Math.round((Date.now() - new Date(lead.createdAt).getTime()) / 60000)
-        )
-      );
+      lead.replyMinutes || Math.max(1, Math.round((Date.now() - new Date(lead.createdAt).getTime()) / 60000));
 
     await db
       .update(businessRequests)
@@ -386,9 +486,7 @@ export async function logLeadInteractionAction(payload: {
         status: shouldMoveToContacted ? "CONTACTED" : lead.status,
         replyMinutes: replyMin,
         nextStep:
-          shouldMoveToContacted && lead.nextStep === "New, not called"
-            ? "Confirm budget & area"
-            : lead.nextStep,
+          shouldMoveToContacted && lead.nextStep === "New, not called" ? "Confirm budget & area" : lead.nextStep,
         updatedAt: new Date(),
       })
       .where(eq(businessRequests.id, lead.id));
@@ -400,8 +498,8 @@ export async function logLeadInteractionAction(payload: {
         payload.channel === "CALL"
           ? "lead.call_logged"
           : payload.channel === "WHATSAPP"
-          ? "lead.whatsapp_logged"
-          : "note.added",
+            ? "lead.whatsapp_logged"
+            : "note.added",
       metadata: { summary: payload.summary, movedToContacted: shouldMoveToContacted },
     });
 
@@ -415,34 +513,54 @@ export async function logLeadInteractionAction(payload: {
 export async function scheduleLeadFollowUpOrVisitAction(payload: {
   leadId: number;
   kind: "FOLLOW_UP" | "SITE_VISIT";
-  dueAtIso: string;
+  dueAtIso: string; // Cairo wall-clock "YYYY-MM-DDTHH:mm" from datetime-local
   note?: string;
+  lang?: "ar" | "en";
 }): Promise<ActionResult> {
   try {
-    const { user: actor } = await requireAuth();
-    const [lead] = await db
-      .select()
-      .from(businessRequests)
-      .where(eq(businessRequests.id, payload.leadId))
-      .limit(1);
+    const { user: actor } = await requirePermission("leads.update");
+    const lead = await getLeadOr404(payload.leadId);
     if (!lead) return { success: false, error: "Lead not found." };
+    await assertLeadAccess(actor, lead);
 
-    const due = new Date(payload.dueAtIso);
-    if (isNaN(due.getTime())) return { success: false, error: "Valid date & time required." };
+    if (isTerminalStage(lead.status)) {
+      return {
+        success: false,
+        error: pickLang(
+          payload.lang,
+          "This lead is closed — follow-ups and visits are not allowed.",
+          "هذا العميل مغلق — لا يمكن جدولة متابعة أو معاينة.",
+        ),
+      };
+    }
 
-    const dayLabel = due.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" });
-    const timeLabel = due.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+    // Bug #14: interpret the input as Cairo wall-clock time
+    const due = parseCairoLocalToDate(payload.dueAtIso);
+    if (isNaN(due.getTime()))
+      return {
+        success: false,
+        error: pickLang(payload.lang, "Valid date & time required.", "يرجى إدخال تاريخ ووقت صحيحين."),
+      };
+    // Bug #16: no past dates
+    if (isPastInCairo(due)) {
+      return {
+        success: false,
+        error: pickLang(
+          payload.lang,
+          "The date & time cannot be in the past (Cairo time).",
+          "لا يمكن اختيار تاريخ أو وقت في الماضي (بتوقيت القاهرة).",
+        ),
+      };
+    }
+
+    const dayLabel = formatCairoShortDay(due);
+    const timeLabel = formatCairoTime(due);
     const nextStepText =
-      payload.kind === "SITE_VISIT"
-        ? `Visit ${dayLabel} ${timeLabel}`
-        : `Call ${dayLabel} ${timeLabel}`;
+      payload.kind === "SITE_VISIT" ? `Visit ${dayLabel} ${timeLabel}` : `Call ${dayLabel} ${timeLabel}`;
 
-    const currentStage = normalizeToSkyLuxStage(lead.status);
-    const currentOrder = getSkyLuxStageDef(currentStage).order;
-    const nextStatus =
-      payload.kind === "SITE_VISIT" && currentOrder < 4
-        ? "SITE_VISIT_BOOKED"
-        : lead.status;
+    const currentOrder = getSkyLuxStageDef(lead.status).order;
+    // Booking a visit only auto-advances from QUALIFIED (sequential rule, Bug #9)
+    const nextStatus = payload.kind === "SITE_VISIT" && currentOrder === 3 ? "SITE_VISIT_BOOKED" : lead.status;
 
     await db
       .update(businessRequests)
@@ -455,16 +573,20 @@ export async function scheduleLeadFollowUpOrVisitAction(payload: {
       })
       .where(eq(businessRequests.id, lead.id));
 
+    const [owner] = lead.assignedTo
+      ? await db.select().from(user).where(eq(user.id, lead.assignedTo)).limit(1)
+      : [undefined];
+
     await db.insert(crmTasks).values({
       leadId: lead.id,
       leadName: lead.name,
       leadPhone: lead.phone,
-      area: lead.area || "Madinaty",
+      area: lead.area,
       assignedTo: lead.assignedTo || actor.id,
-      assignedName: actor.name.split(" (")[0],
+      assignedName: (owner?.name || actor.name).split(" (")[0],
       taskType: payload.kind === "SITE_VISIT" ? "SITE_VISIT" : "CALL",
       title: payload.kind === "SITE_VISIT" ? "Site visit" : `Call ${lead.name}`,
-      subtitle: `${lead.area || "Madinaty"}${payload.note ? ` · ${payload.note}` : ""}`,
+      subtitle: `${lead.area || "—"}${payload.note ? ` · ${payload.note}` : ""}`,
       dueAt: due,
       status: "OPEN",
     });
@@ -475,8 +597,8 @@ export async function scheduleLeadFollowUpOrVisitAction(payload: {
       section: payload.kind,
       content:
         payload.kind === "SITE_VISIT"
-          ? `Site visit booked for ${dayLabel} at ${timeLabel}${payload.note ? ` — ${payload.note}` : ""}`
-          : `Follow-up call scheduled for ${dayLabel} at ${timeLabel}${payload.note ? ` — ${payload.note}` : ""}`,
+          ? `Site visit booked for ${dayLabel} at ${timeLabel} (Cairo)${payload.note ? ` — ${payload.note}` : ""}`
+          : `Follow-up call scheduled for ${dayLabel} at ${timeLabel} (Cairo)${payload.note ? ` — ${payload.note}` : ""}`,
     });
 
     await logActivity({
@@ -498,23 +620,26 @@ export async function sendUnitToLeadAction(payload: {
   unitId: number;
 }): Promise<ActionResult<{ whatsappUrl: string }>> {
   try {
-    const { user: actor } = await requireAuth();
-    const [[lead], [unit]] = await Promise.all([
-      db.select().from(businessRequests).where(eq(businessRequests.id, payload.leadId)).limit(1),
+    const { user: actor } = await requirePermission("leads.add_notes");
+    const [lead, [unit]] = await Promise.all([
+      getLeadOr404(payload.leadId),
       db.select().from(reUnits).where(eq(reUnits.id, payload.unitId)).limit(1),
     ]);
     if (!lead || !unit) return { success: false, error: "Lead or unit not found." };
+    await assertLeadAccess(actor, lead);
 
-    const title = unit.unitTitle || `${unit.unitType || "Apartment"} ${unit.unitCode}`;
+    // Bug #11: only AVAILABLE units can be offered
+    if (unit.status !== "AVAILABLE") {
+      return { success: false, error: `Unit ${unit.unitCode} is ${unit.status} and cannot be offered.` };
+    }
+
+    const title = unit.unitTitle || `${unit.unitType || "Unit"} ${unit.unitCode}`;
     const priceLabel = formatEgpShort(unit.price);
-    const summary = `WhatsApp: sent ${title} (${unit.areaName || "Madinaty"} · ${unit.areaSqm} m² · ${priceLabel} · ${unit.paymentPlanSummary || "10% down, 8 years"})`;
+    const summary = `WhatsApp: sent ${title} (${unit.areaName || "—"} · ${unit.areaSqm} m² · ${priceLabel} · ${unit.paymentPlanSummary || "—"})`;
 
-    await db.insert(leadNotes).values({
-      leadId: lead.id,
-      adminId: actor.id,
-      section: "UNIT_SENT",
-      content: summary,
-    });
+    await db
+      .insert(leadNotes)
+      .values({ leadId: lead.id, adminId: actor.id, section: "UNIT_SENT", content: summary });
 
     await db
       .update(businessRequests)
@@ -533,9 +658,9 @@ export async function sendUnitToLeadAction(payload: {
     });
 
     const digits = lead.phone.replace(/\D/g, "");
-    const intlPhone = digits.startsWith("20") ? digits : digits.startsWith("0") ? `2${digits}` : `20${digits}`;
+    const intlPhone = digits.startsWith("20") ? digits : digits.startsWith("0") ? `2${digits}` : digits;
     const msg = encodeURIComponent(
-      `Hello ${lead.name}, here is ${title} in ${unit.areaName || "Madinaty"} (${unit.areaSqm} m², ${unit.bedrooms || 3} bedrooms) — Price: ${priceLabel}, Plan: ${unit.paymentPlanSummary || "10% down, 8 years"}, Delivery: ${unit.deliveryYear || "2028"}. Sent by ${actor.name.split(" (")[0]} · SkyLux Properties.`
+      `Hello ${lead.name}, here is ${title} in ${unit.areaName || ""} (${unit.areaSqm} m², ${unit.bedrooms ?? "—"} bedrooms) — Price: ${priceLabel}, Plan: ${unit.paymentPlanSummary || "—"}, Delivery: ${unit.deliveryYear || "—"}. Sent by ${actor.name.split(" (")[0]} · SkyLux Properties.`,
     );
 
     revalidateAllCrmPaths(lead.id, unit.id);
@@ -545,11 +670,19 @@ export async function sendUnitToLeadAction(payload: {
   }
 }
 
+const DEAL_STAGES: SkyLuxStage[] = ["OFFER_EOI", "RESERVED", "CONTRACT_SIGNED", "COMMISSION_COLLECTED"];
+
+/**
+ * THE single validated stage engine (Bug #4, #9, #3, #17).
+ * Used by the lead profile "Move stage", the management bar status selector, Deals and Units.
+ */
 export async function moveLeadStageAction(payload: {
   leadId: number;
   targetStage: SkyLuxStage;
   area?: string;
   unitType?: string;
+  bedrooms?: number;
+  paymentMethod?: string;
   budgetLabel?: string;
   siteVisitAtIso?: string;
   siteVisitFeedback?: string;
@@ -562,177 +695,438 @@ export async function moveLeadStageAction(payload: {
   agentSharePercent?: number;
   lostReason?: string;
   nextStep?: string;
+  overrideReason?: string;
+  lang?: "ar" | "en";
 }): Promise<ActionResult> {
   try {
-    const { user: actor } = await requireAuth();
-    const [lead] = await db
-      .select()
-      .from(businessRequests)
-      .where(eq(businessRequests.id, payload.leadId))
-      .limit(1);
+    const { user: actor } = await requirePermission("leads.change_status");
+    const lead = await getLeadOr404(payload.leadId);
     if (!lead) return { success: false, error: "Lead not found." };
+    if (lead.isArchived) return { success: false, error: "This lead is archived." };
+    await assertLeadAccess(actor, lead);
 
-    // THE SKYLUX RULE (PDF Page 2 & Page 3): A lead can ONLY be closed as lost with a reason!
-    if (payload.targetStage === "LOST" && !payload.lostReason?.trim()) {
-      return { success: false, error: "A lost reason is required to close a lead as Lost." };
-    }
-
+    const target = payload.targetStage;
+    if (
+      [
+        payload.eoiAmount,
+        payload.reservationAmount,
+        payload.commissionAmount,
+        payload.finalPrice,
+        payload.agentSharePercent,
+      ].some((n) => n !== undefined && (!Number.isFinite(n) || n < 0))
+    )
+      throw new Error("Invalid amount");
     const oldStage = normalizeToSkyLuxStage(lead.status);
-    const stageDef = getSkyLuxStageDef(payload.targetStage);
+    const isDealStage = DEAL_STAGES.includes(target);
 
-    let nextStepText = payload.nextStep?.trim() || lead.nextStep || stageDef.neededToMoveOnEn;
-    if (payload.targetStage === "LOST") {
-      nextStepText = `Lost · ${payload.lostReason!.trim()}`;
-    } else if (payload.targetStage === "COMMISSION_COLLECTED") {
-      nextStepText = "Won · Commission collected";
-    } else if (payload.targetStage === "SITE_VISIT_BOOKED" && payload.siteVisitAtIso) {
-      const vd = new Date(payload.siteVisitAtIso);
-      nextStepText = `Visit ${vd.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" })}`;
-    }
-
-    await db
-      .update(businessRequests)
-      .set({
-        status: payload.targetStage,
-        area: payload.area || lead.area,
-        unitType: payload.unitType || lead.unitType,
-        budgetLabel: payload.budgetLabel || lead.budgetLabel,
-        siteVisitAt: payload.siteVisitAtIso ? new Date(payload.siteVisitAtIso) : lead.siteVisitAt,
-        siteVisitFeedback: payload.siteVisitFeedback || lead.siteVisitFeedback,
-        linkedUnitId: payload.unitId || lead.linkedUnitId,
-        eoiAmount: payload.eoiAmount !== undefined ? String(payload.eoiAmount) : lead.eoiAmount,
-        lostReason: payload.targetStage === "LOST" ? payload.lostReason!.trim() : lead.lostReason,
-        nextStep: nextStepText,
-        updatedAt: new Date(),
-      })
-      .where(eq(businessRequests.id, lead.id));
-
-    // Sync Unit & Deal when reaching Stage 5+ (OFFER_EOI, RESERVED, CONTRACT_SIGNED, COMMISSION_COLLECTED)
-    const dealStages: SkyLuxStage[] = [
-      "OFFER_EOI",
-      "RESERVED",
-      "CONTRACT_SIGNED",
-      "COMMISSION_COLLECTED",
-    ];
-    if (dealStages.includes(payload.targetStage)) {
-      const targetUnitId = payload.unitId || lead.linkedUnitId;
-      const [unitRow] = targetUnitId
-        ? await db.select().from(reUnits).where(eq(reUnits.id, targetUnitId)).limit(1)
+    // ---- Active deal & unit resolution ----
+    const leadDeals = await db.select().from(financeContracts).where(eq(financeContracts.leadId, lead.id));
+    const existingDeal = leadDeals.find((d) => d.status !== "CANCELLED" && d.dealStage !== "CANCELLED");
+    const resolvedUnitId = payload.unitId || existingDeal?.unitId || lead.linkedUnitId || null;
+    const [unitRow] =
+      isDealStage && resolvedUnitId
+        ? await db.select().from(reUnits).where(eq(reUnits.id, resolvedUnitId)).limit(1)
         : [undefined];
 
-      const [existingDeal] = await db
-        .select()
+    // ---- Bug #3: unit lock — one active deal per unit ----
+    if (isDealStage && unitRow) {
+      const ownedByThisLead = unitRow.reservedForLeadId === lead.id || existingDeal?.unitId === unitRow.id;
+      if (unitRow.status !== "AVAILABLE" && !(unitRow.status==="HELD" && unitRow.holdBy===actor.id) && !ownedByThisLead) {
+        return {
+          success: false,
+          error: pickLang(
+            payload.lang,
+            `Unit ${unitRow.unitCode} is already ${unitRow.status} for another buyer.`,
+            `الوحدة ${unitRow.unitCode} محجوزة أو مباعة لعميل آخر.`,
+          ),
+        };
+      }
+      const competing = await db
+        .select({ id: financeContracts.id, leadId: financeContracts.leadId })
         .from(financeContracts)
-        .where(eq(financeContracts.leadId, lead.id))
-        .limit(1);
+        .where(and(eq(financeContracts.unitId, unitRow.id), ne(financeContracts.status, "CANCELLED")));
+      if (competing.some((c) => c.leadId !== lead.id)) {
+        return {
+          success: false,
+          error: pickLang(
+            payload.lang,
+            `Unit ${unitRow.unitCode} already has an active deal.`,
+            `الوحدة ${unitRow.unitCode} عليها صفقة نشطة بالفعل.`,
+          ),
+        };
+      }
+    }
 
-      const finalUnitPrice =
-        payload.finalPrice || (unitRow ? Number(unitRow.price) : Number(existingDeal?.unitPrice || 7200000));
+    // ---- Site visit (Bug #14 / #16) ----
+    let siteVisitDate: Date | null = lead.siteVisitAt;
+    if (target === "SITE_VISIT_BOOKED" && payload.siteVisitAtIso) {
+      const parsed = parseCairoLocalToDate(payload.siteVisitAtIso);
+      if (isNaN(parsed.getTime())) return { success: false, error: "Valid site visit date required." };
+      if (isPastInCairo(parsed)) {
+        return {
+          success: false,
+          error: pickLang(
+            payload.lang,
+            "The visit date cannot be in the past (Cairo time).",
+            "لا يمكن حجز معاينة بتاريخ في الماضي (بتوقيت القاهرة).",
+          ),
+        };
+      }
+      siteVisitDate = parsed;
+    }
 
-      if (existingDeal) {
-        await db
-          .update(financeContracts)
+    // ---- Bug #4: prices & commission from real data, never hardcoded ----
+    const settings = await getOrCreateSkyLuxSettings();
+    const devId = unitRow?.developerId || existingDeal?.developerId || null;
+    const [devRow] = devId
+      ? await db.select().from(reDevelopers).where(eq(reDevelopers.id, devId)).limit(1)
+      : [undefined];
+    const commissionRate = Number(existingDeal?.commissionRate || devRow?.commissionRate || 2.5);
+    const unitListPrice = unitRow ? Number(unitRow.price) : Number(existingDeal?.unitPrice || 0);
+    const contractPrice =
+      target === "CONTRACT_SIGNED"
+        ? Number(payload.finalPrice || unitListPrice)
+        : Number(existingDeal?.unitPrice || unitListPrice);
+    if (
+      isDealStage &&
+      contractPrice !== unitListPrice &&
+      contractPrice !== Number(existingDeal?.unitPrice) &&
+      (lead.assignedTo === actor.id || !["ADMIN", "MANAGER"].includes(normalizeSkyLuxRole(actor.role)))
+    )
+      throw new Error("Manager approval required for discounts");
+    const computedCommission = Math.round((contractPrice * commissionRate) / 100);
+    const agentShare =
+      payload.agentSharePercent !== undefined
+        ? payload.agentSharePercent
+        : Number(existingDeal?.agentSharePercent || settings.defaultAgentSharePercent || 40);
+
+    if (
+      isDealStage &&
+      payload.agentSharePercent !== undefined &&
+      payload.agentSharePercent !== Number(existingDeal?.agentSharePercent ?? settings.defaultAgentSharePercent)
+    ) {
+      if (lead.assignedTo === actor.id || !["ADMIN", "MANAGER"].includes(normalizeSkyLuxRole(actor.role)))
+        throw new Error("Commission split requires independent manager approval");
+    }
+    if (
+      isDealStage &&
+      payload.commissionAmount !== undefined &&
+      Math.abs(payload.commissionAmount - computedCommission) > 0.5
+    )
+      throw new Error("Commission must match the configured rate");
+    const merged = {
+      area: clean(payload.area) ?? lead.area,
+      unitType: clean(payload.unitType) ?? lead.unitType,
+      budgetLabel: clean(payload.budgetLabel) ?? lead.budgetLabel,
+    };
+
+    // ---- Bug #9: sequential gates + Manager override ----
+    const gate = checkStageGate({
+      currentStatus: lead.status,
+      targetStage: target,
+      actorRole: actor.role,
+      overrideReason: payload.overrideReason,
+      area: merged.area,
+      unitType: merged.unitType,
+      budgetLabel: merged.budgetLabel,
+      budgetMin: lead.budgetMin,
+      budgetMax: lead.budgetMax,
+      siteVisitAt: siteVisitDate,
+      unitId: unitRow?.id ?? null,
+      eoiAmount:
+        payload.eoiAmount ??
+        (existingDeal ? Number(existingDeal.eoiAmount) : lead.eoiAmount ? Number(lead.eoiAmount) : null),
+      reservationAmount:
+        payload.reservationAmount ?? (existingDeal ? Number(existingDeal.reservationAmount) : null),
+      contractDate: payload.contractDate ?? null,
+      finalPrice: target === "CONTRACT_SIGNED" ? contractPrice : null,
+      commissionAmount:
+        target === "COMMISSION_COLLECTED" ? (payload.commissionAmount ?? computedCommission) : null,
+      agentSharePercent: agentShare,
+      lostReason: payload.lostReason,
+    });
+    if (!gate.ok) {
+      return {
+        success: false,
+        error: pickLang(payload.lang, gate.errorEn || "Stage move not allowed", gate.errorAr),
+      };
+    }
+
+    const stageDef = getSkyLuxStageDef(target);
+    const terminal = target === "COMMISSION_COLLECTED" || target === "LOST";
+
+    let nextStepText = payload.nextStep?.trim() || stageDef.neededToMoveOnEn;
+    if (target === "LOST") nextStepText = `Lost · ${payload.lostReason!.trim()}`;
+    else if (target === "COMMISSION_COLLECTED") nextStepText = "Won · Commission collected";
+    else if (target === "SITE_VISIT_BOOKED" && siteVisitDate)
+      nextStepText = `Visit ${formatCairoShortDay(siteVisitDate)} ${formatCairoTime(siteVisitDate)}`;
+
+    if (target === "LOST" && existingDeal && !["ADMIN", "MANAGER"].includes(normalizeSkyLuxRole(actor.role)))
+      throw new Error("Manager approval required to cancel a deal");
+    if (existingDeal?.dealStage === "COMMISSION_COLLECTED")
+      throw new Error("Closed commission requires financial review");
+    if (existingDeal && isDealStage && existingDeal.unitId !== unitRow?.id) {
+      return { success: false, error: "Cancel the current deal before changing units." };
+    }
+    if (isDealStage && (!unitRow || !Number.isFinite(contractPrice) || contractPrice <= 0)) {
+      return { success: false, error: "Select a valid unit and price." };
+    }
+    await db.transaction(async (tx) => {
+      const [current] = await tx
+        .select()
+        .from(businessRequests)
+        .where(eq(businessRequests.id, lead.id))
+        .for("update");
+      if (
+        !current ||
+        current.isArchived ||
+        current.status !== lead.status ||
+        current.assignedTo !== lead.assignedTo ||
+        current.updatedAt.getTime() !== lead.updatedAt.getTime()
+      ) {
+        throw new Error("Lead changed. Refresh and retry.");
+      }
+      if (unitRow) {
+        const [locked] = await tx.select().from(reUnits).where(eq(reUnits.id, unitRow.id)).for("update");
+        if (
+          !locked ||
+          locked.status !== unitRow.status ||
+          locked.holdBy !== unitRow.holdBy ||
+          locked.price !== unitRow.price ||
+          locked.reservedForLeadId !== unitRow.reservedForLeadId
+        ) {
+          throw new Error("Unit changed. Refresh and retry.");
+        }
+      }
+      await tx
+        .update(businessRequests)
+        .set({
+          status: target,
+          area: merged.area,
+          unitType: merged.unitType,
+          budgetLabel: merged.budgetLabel,
+          bedrooms: payload.bedrooms ?? lead.bedrooms,
+          paymentMethod: clean(payload.paymentMethod) ?? lead.paymentMethod,
+          siteVisitAt: siteVisitDate,
+          siteVisitFeedback: clean(payload.siteVisitFeedback) ?? lead.siteVisitFeedback,
+          linkedUnitId: unitRow?.id ?? lead.linkedUnitId,
+          eoiAmount: payload.eoiAmount !== undefined ? String(payload.eoiAmount) : lead.eoiAmount,
+          lostReason: target === "LOST" ? payload.lostReason!.trim() : lead.lostReason,
+          stageOverrideReason: gate.usedOverride ? payload.overrideReason!.trim() : lead.stageOverrideReason,
+          // Bug #17: closed leads never carry a follow-up / overdue badge
+          followUpAt: terminal
+            ? null
+            : target === "SITE_VISIT_BOOKED" && siteVisitDate
+              ? siteVisitDate
+              : lead.followUpAt,
+          nextStep: nextStepText,
+          updatedAt: new Date(),
+        })
+        .where(eq(businessRequests.id, lead.id));
+
+      if (terminal) {
+        await tx
+          .update(crmTasks)
           .set({
-            dealStage: payload.targetStage,
-            status:
-              payload.targetStage === "CONTRACT_SIGNED" || payload.targetStage === "COMMISSION_COLLECTED"
-                ? "CONTRACTED"
-                : "RESERVED",
-            unitPrice: String(finalUnitPrice),
-            eoiAmount:
-              payload.eoiAmount !== undefined
-                ? String(payload.eoiAmount)
-                : existingDeal.eoiAmount,
-            reservationAmount:
-              payload.reservationAmount !== undefined
-                ? String(payload.reservationAmount)
-                : existingDeal.reservationAmount,
-            commissionAmount:
-              payload.commissionAmount !== undefined
-                ? String(payload.commissionAmount)
-                : existingDeal.commissionAmount,
-            agentSharePercent:
-              payload.agentSharePercent !== undefined
-                ? String(payload.agentSharePercent)
-                : existingDeal.agentSharePercent,
-            signedAt: payload.contractDate || existingDeal.signedAt,
+            status: "DONE",
+            outcome: `Auto-closed: lead moved to ${stageDef.labelEn}`,
+            completedAt: new Date(),
+            updatedAt: new Date(),
           })
-          .where(eq(financeContracts.id, existingDeal.id));
-      } else {
-        const settings = await getOrCreateSkyLuxSettings();
-        const contractNo = `SLX-DL-${Math.floor(1000 + Math.random() * 9000)}`;
-        await db.insert(financeContracts).values({
-          contractNo,
+          .where(and(eq(crmTasks.leadId, lead.id), eq(crmTasks.status, "OPEN")));
+      }
+
+      if (target === "SITE_VISIT_BOOKED" && siteVisitDate && payload.siteVisitAtIso) {
+        await tx.insert(crmTasks).values({
           leadId: lead.id,
-          clientName: lead.name,
-          clientPhone: lead.phone,
-          projectName: unitRow?.areaName || lead.area || "Madinaty",
-          areaName: unitRow?.areaName || lead.area || "Madinaty",
-          unitId: unitRow?.id || null,
-          developerId: unitRow?.developerId || null,
-          unitCode: unitRow?.unitCode || "UNIT-01",
-          propertyType: unitRow?.unitTitle || lead.unitType || "Apartment",
-          unitPrice: String(finalUnitPrice),
-          downPayment: String(Math.round(finalUnitPrice * 0.1)),
-          installmentYears: 8,
-          paymentPlan: "QUARTERLY",
-          commissionRate: "2.50",
-          commissionAmount: String(payload.commissionAmount || Math.round(finalUnitPrice * 0.025)),
-          agentUserId: lead.assignedTo || actor.id,
-          agentName: actor.name.split(" (")[0],
-          dealStage: payload.targetStage,
-          eoiAmount: String(payload.eoiAmount || 100000),
-          reservationAmount: String(payload.reservationAmount || 0),
-          agentSharePercent: String(payload.agentSharePercent || settings.defaultAgentSharePercent || "40.00"),
-          status:
-            payload.targetStage === "CONTRACT_SIGNED" || payload.targetStage === "COMMISSION_COLLECTED"
-              ? "CONTRACTED"
-              : "RESERVED",
-          signedAt: payload.contractDate || new Date().toISOString().slice(0, 10),
+          leadName: lead.name,
+          leadPhone: lead.phone,
+          area: merged.area,
+          assignedTo: lead.assignedTo || actor.id,
+          assignedName: actor.name.split(" (")[0],
+          taskType: "SITE_VISIT",
+          title: "Site visit",
+          subtitle: merged.area || "—",
+          dueAt: siteVisitDate,
+          status: "OPEN",
         });
       }
 
-      if (unitRow) {
-        const newUnitStatus =
-          payload.targetStage === "CONTRACT_SIGNED" || payload.targetStage === "COMMISSION_COLLECTED"
-            ? "SOLD"
-            : "RESERVED";
-        await db
+      // ---- LOST while a deal is still open: cancel it and free the unit ----
+      if (target === "LOST" && existingDeal) {
+        await tx
+          .update(financeContracts)
+          .set({ dealStage: "CANCELLED", status: "CANCELLED", cancelReason: payload.lostReason!.trim() })
+          .where(eq(financeContracts.id, existingDeal.id));
+        if (existingDeal.unitId) {
+          await tx
+            .update(reUnits)
+            .set({
+              status: "AVAILABLE",
+              buyerName: null,
+              reservedForLeadId: null,
+              soldByUserId: null,
+              soldByName: null,
+              soldAt: null,
+              updatedAt: new Date(),
+            })
+            .where(eq(reUnits.id, existingDeal.unitId));
+        }
+      }
+
+      // ---- Deal & unit synchronisation (stage 5+) ----
+      if (isDealStage && unitRow) {
+        const ownerUserId = lead.assignedTo || actor.id;
+        const [ownerUser] = await tx.select().from(user).where(eq(user.id, ownerUserId)).limit(1);
+        const [brokerEmp] = await tx
+          .select()
+          .from(hrEmployees)
+          .where(eq(hrEmployees.userId, ownerUserId))
+          .limit(1);
+        const ownerName = (ownerUser?.name || actor.name).split(" (")[0];
+        const contracted = target === "CONTRACT_SIGNED" || target === "COMMISSION_COLLECTED";
+        const todayCairo = getCairoParts().dateStr;
+        let dealId = existingDeal?.id;
+
+        if (existingDeal) {
+          await tx
+            .update(financeContracts)
+            .set({
+              dealStage: target,
+              status: contracted ? "CONTRACTED" : "RESERVED",
+              unitPrice: String(contractPrice),
+              commissionRate: String(commissionRate),
+              commissionAmount: String(
+                target === "COMMISSION_COLLECTED"
+                  ? (payload.commissionAmount ?? computedCommission)
+                  : computedCommission,
+              ),
+              eoiAmount: payload.eoiAmount !== undefined ? String(payload.eoiAmount) : existingDeal.eoiAmount,
+              reservationAmount:
+                payload.reservationAmount !== undefined
+                  ? String(payload.reservationAmount)
+                  : existingDeal.reservationAmount,
+              agentSharePercent: String(agentShare),
+              signedAt:
+                target === "CONTRACT_SIGNED" && payload.contractDate
+                  ? payload.contractDate
+                  : existingDeal.signedAt,
+              brokerId: existingDeal.brokerId ?? brokerEmp?.id ?? null,
+              agentUserId: existingDeal.agentUserId || ownerUserId,
+              agentName: existingDeal.agentName || ownerName,
+            })
+            .where(eq(financeContracts.id, existingDeal.id));
+        } else {
+          const contractNo = `SLX-DL-${Math.floor(1000 + Math.random() * 9000)}`;
+          const [created] = await tx
+            .insert(financeContracts)
+            .values({
+              contractNo,
+              leadId: lead.id,
+              clientName: lead.name,
+              clientPhone: lead.phone,
+              projectName: unitRow.areaName || merged.area || "—",
+              areaName: unitRow.areaName || merged.area,
+              unitId: unitRow.id,
+              developerId: unitRow.developerId,
+              unitCode: unitRow.unitCode,
+              propertyType: unitRow.unitTitle || unitRow.unitType || merged.unitType || "Unit",
+              unitPrice: String(contractPrice),
+              downPayment: String(payload.reservationAmount ?? 0),
+              installmentYears: 8,
+              paymentPlan: "QUARTERLY",
+              brokerId: brokerEmp?.id ?? null,
+              commissionRate: String(commissionRate),
+              commissionAmount: String(computedCommission),
+              agentUserId: ownerUserId,
+              agentName: ownerName,
+              dealStage: target,
+              eoiAmount: String(payload.eoiAmount ?? 0),
+              reservationAmount: String(payload.reservationAmount ?? 0),
+              agentSharePercent: String(agentShare),
+              status: contracted ? "CONTRACTED" : "RESERVED",
+              signedAt: payload.contractDate || todayCairo,
+            })
+            .returning();
+          dealId = created.id;
+        }
+
+        await tx
           .update(reUnits)
           .set({
-            status: newUnitStatus,
+            status: contracted ? "SOLD" : "RESERVED",
+            holdBy:null,holdUntil:null,
             buyerName: lead.name,
             reservedForLeadId: lead.id,
-            soldByUserId: lead.assignedTo || actor.id,
-            soldByName: actor.name.split(" (")[0],
+            soldByUserId: ownerUserId,
+            soldByName: ownerName,
+            soldAt: contracted ? new Date() : null,
             updatedAt: new Date(),
           })
           .where(eq(reUnits.id, unitRow.id));
+
+        // Commission collected → SkyLux brokerage revenue + agent commission accrual (awaits Admin approval)
+        if (target === "COMMISSION_COLLECTED" && dealId) {
+          const totalComm = payload.commissionAmount ?? computedCommission;
+          await tx.insert(financeTransactions).values({
+            referenceNo: `SLX-COM-${Date.now().toString().slice(-7)}`,
+            type: "INCOME",
+            category: "BROKERAGE_FEE",
+            projectTag: unitRow.areaName,
+            unitTag: unitRow.unitCode,
+            description: `SkyLux brokerage commission — ${lead.name} (${unitRow.unitCode})`,
+            amount: String(totalComm),
+            paymentMethod: "BANK_TRANSFER",
+            status: "CLEARED",
+            transactionDate: todayCairo,
+            createdBy: actor.id,
+          });
+          if (brokerEmp) {
+            const [already] = await tx
+              .select()
+              .from(financeCommissions)
+              .where(eq(financeCommissions.contractId, dealId))
+              .limit(1);
+            if (!already) {
+              await tx.insert(financeCommissions).values({
+                contractId: dealId,
+                employeeId: brokerEmp.id,
+                dealValue: String(contractPrice),
+                ratePercent: String(agentShare),
+                commissionAmount: String(Math.round((totalComm * agentShare) / 100)),
+                milestoneStage: "ON_CONTRACT",
+                status: "ACCRUED",
+              });
+            }
+          }
+        }
       }
-    }
 
-    await db.insert(leadNotes).values({
-      leadId: lead.id,
-      adminId: actor.id,
-      section: "STAGE_MOVE",
-      content:
-        payload.targetStage === "LOST"
-          ? `Marked Lost (Reason: ${payload.lostReason})`
-          : `Moved stage from ${oldStage} to ${stageDef.labelEn}${payload.siteVisitFeedback ? ` · Feedback: ${payload.siteVisitFeedback}` : ""}`,
+      await tx.insert(leadNotes).values({
+        leadId: lead.id,
+        adminId: actor.id,
+        section: "STAGE_MOVE",
+        content:
+          target === "LOST"
+            ? `Marked Lost (Reason: ${payload.lostReason})`
+            : `Moved stage from ${getSkyLuxStageDef(oldStage).labelEn} to ${stageDef.labelEn}${gate.usedOverride ? ` · Manager override: ${payload.overrideReason}` : ""}${payload.siteVisitFeedback ? ` · Feedback: ${payload.siteVisitFeedback}` : ""}`,
+      });
     });
-
     await logActivity({
       adminId: actor.id,
       leadId: lead.id,
-      action: "lead.status_changed",
+      action: gate.usedOverride ? "lead.stage_override" : "lead.status_changed",
       metadata: {
         from: oldStage,
-        to: payload.targetStage,
+        to: target,
         lostReason: payload.lostReason || undefined,
+        overrideReason: gate.usedOverride ? payload.overrideReason : undefined,
+        unitCode: unitRow?.unitCode,
+        price: isDealStage ? contractPrice : undefined,
       },
     });
 
-    revalidateAllCrmPaths(lead.id, payload.unitId);
+    revalidateAllCrmPaths(lead.id, unitRow?.id);
     return { success: true };
   } catch (err) {
     return { success: false, error: err instanceof Error ? err.message : "Stage update failed" };
@@ -743,6 +1137,7 @@ export async function moveLeadStageAction(payload: {
 // 3. INVENTORY & UNIT CARD ACTIONS (SCREENS 5 & 6)
 // ============================================================
 export async function createSkyLuxUnitAction(payload: {
+  floor?:number;
   unitCode: string;
   unitTitle: string;
   areaName: string;
@@ -757,69 +1152,16 @@ export async function createSkyLuxUnitAction(payload: {
   sectorId?: number;
 }): Promise<ActionResult<{ id: number }>> {
   try {
-    const { user: actor } = await requireAuth();
-    let devId = payload.developerId;
-    let secId = payload.sectorId;
-
-    if (!devId) {
-      const [firstDev] = await db.select().from(reDevelopers).limit(1);
-      if (firstDev) devId = firstDev.id;
-      else {
-        const [createdDev] = await db
-          .insert(reDevelopers)
-          .values({
-            slug: "tmg-madinaty",
-            nameEn: "Talaat Moustafa Group (TMG)",
-            nameAr: "مجموعة طلعت مصطفى",
-            logoInitials: "TMG",
-            locationEn: "Madinaty & Noor City",
-            locationAr: "مدينتي ومدينة نور",
-            coverImage: "https://images.unsplash.com/photo-1545324418-cc1a3fa10c00?auto=format&fit=crop&w=1200&q=80",
-            commissionRate: "2.50",
-          })
-          .returning();
-        devId = createdDev.id;
-      }
-    }
-
-    if (!secId) {
-      const [firstSec] = await db
-        .select()
-        .from(reSectors)
-        .where(eq(reSectors.developerId, devId!))
-        .limit(1);
-      if (firstSec) secId = firstSec.id;
-      else {
-        const [createdSec] = await db
-          .insert(reSectors)
-          .values({
-            developerId: devId!,
-            nameEn: payload.areaName || "Madinaty",
-            nameAr: payload.areaName || "مدينتي",
-            unitPrefix: "SLX",
-            totalUnits: 20,
-            avgPrice: String(payload.price || 7200000),
-            avgAreaSqm: payload.areaSqm || 165,
-            paymentPlans: [
-              {
-                id: "std-8y",
-                labelEn: payload.paymentPlanSummary || "10% down, 8 years",
-                labelAr: "10% مقدم وتقسيط 8 سنوات",
-                downPaymentPercent: 10,
-                years: 8,
-                frequency: "QUARTERLY",
-              },
-            ],
-          })
-          .returning();
-        secId = createdSec.id;
-      }
-    }
-
-    const photos = payload.photoUrl?.trim()
-      ? [payload.photoUrl.trim()]
-      : ["https://images.unsplash.com/photo-1600607687939-ce8a6c25118c?auto=format&fit=crop&w=1200&q=80"];
-
+    const { user: actor } = await requirePermission("units.manage");
+    if(!payload.sectorId||!payload.unitCode.trim()||!payload.areaName?.trim()||!payload.unitType?.trim()||!Number.isFinite(payload.price)||payload.price<=0||!Number.isInteger(payload.areaSqm)||payload.areaSqm<=0)throw new Error("Choose project and enter code, area, type, size and positive price.");
+    const [sector]=await db.select().from(reSectors).where(eq(reSectors.id,payload.sectorId));
+    if(!sector||payload.developerId&&sector.developerId!==payload.developerId)throw new Error("Invalid project");
+    const devId=sector.developerId,secId=sector.id;
+    const photos=payload.photoUrl?.trim()?[payload.photoUrl.trim()]:[];
+    const unitNumber=Number(payload.unitCode.trim().match(/\d+$/)?.[0]);
+    if(!Number.isSafeInteger(unitNumber))throw new Error("Unit code must end with the unit number");
+    const [existing]=await db.select({id:reUnits.id}).from(reUnits).where(eq(reUnits.unitCode,payload.unitCode.trim()));
+    if(existing)throw new Error("Unit code already exists");
     const [created] = await db
       .insert(reUnits)
       .values({
@@ -829,14 +1171,14 @@ export async function createSkyLuxUnitAction(payload: {
         unitTitle: payload.unitTitle.trim() || `${payload.unitType} ${payload.unitCode.trim()}`,
         areaName: payload.areaName || "Madinaty",
         unitType: payload.unitType || "Apartment",
-        bedrooms: payload.bedrooms || 3,
-        areaSqm: payload.areaSqm || 165,
-        price: String(payload.price || 7200000),
-        deliveryYear: payload.deliveryYear || "2028",
-        paymentPlanSummary: payload.paymentPlanSummary || "10% down, 8 years",
+        bedrooms: payload.bedrooms||null,
+        areaSqm: payload.areaSqm,
+        price: String(payload.price),
+        deliveryYear: payload.deliveryYear || null,
+        paymentPlanSummary: payload.paymentPlanSummary||null,
         photos,
-        unitNumber: Math.floor(100 + Math.random() * 900),
-        floor: 3,
+        unitNumber,
+        floor: payload.floor ?? 0,
         status: "AVAILABLE",
       })
       .returning();
@@ -856,6 +1198,7 @@ export async function createSkyLuxUnitAction(payload: {
 
 export async function importDeveloperPriceListAction(
   rows: Array<{
+    sectorId?:number; floor?:number;
     unitCode: string;
     unitTitle?: string;
     areaName?: string;
@@ -865,22 +1208,22 @@ export async function importDeveloperPriceListAction(
     price?: number;
     deliveryYear?: string;
     paymentPlan?: string;
-  }>
+  }>,
 ): Promise<ActionResult<{ imported: number }>> {
   try {
     let imported = 0;
     for (const r of rows) {
       if (!r.unitCode?.trim()) continue;
       const res = await createSkyLuxUnitAction({
-        unitCode: r.unitCode.trim(),
-        unitTitle: r.unitTitle || `${r.unitType || "Apartment"} ${r.unitCode.trim()}`,
-        areaName: r.areaName || "Madinaty",
-        unitType: r.unitType || "Apartment",
-        bedrooms: Number(r.bedrooms || 3),
-        areaSqm: Number(r.areaSqm || 160),
-        price: Number(r.price || 7000000),
-        deliveryYear: r.deliveryYear || "2028",
-        paymentPlanSummary: r.paymentPlan || "10% down, 8 years",
+        unitCode: r.unitCode.trim(), sectorId:r.sectorId,floor:r.floor,
+        unitTitle: r.unitTitle || `${r.unitType||""} ${r.unitCode.trim()}`,
+        areaName: r.areaName||"",
+        unitType: r.unitType||"",
+        bedrooms: Number(r.bedrooms||0),
+        areaSqm: Number(r.areaSqm),
+        price: Number(r.price),
+        deliveryYear: r.deliveryYear||"",
+        paymentPlanSummary: r.paymentPlan||"",
       });
       if (res.success) imported++;
     }
@@ -897,23 +1240,27 @@ export async function reserveUnitForBuyerAction(payload: {
   reservationAmount?: number;
 }): Promise<ActionResult> {
   try {
-    const { user: actor } = await requireAuth();
+    const { user: actor } = await requirePermission("leads.change_status");
     const [[unit], [lead]] = await Promise.all([
       db.select().from(reUnits).where(eq(reUnits.id, payload.unitId)).limit(1),
       db.select().from(businessRequests).where(eq(businessRequests.id, payload.leadId)).limit(1),
     ]);
     if (!unit || !lead) return { success: false, error: "Unit or buyer not found." };
-    if (unit.status !== "AVAILABLE") {
+    if (unit.status !== "AVAILABLE" && !(unit.status==="HELD" && unit.holdBy===actor.id) && unit.reservedForLeadId !== lead.id) {
       return { success: false, error: `Unit ${unit.unitCode} is already ${unit.status}.` };
     }
+    if (!(Number(payload.reservationAmount) > 0)) {
+      return { success: false, error: "Enter the reservation amount actually paid." };
+    }
 
-    await moveLeadStageAction({
+    const moved = await moveLeadStageAction({
       leadId: lead.id,
       targetStage: "RESERVED",
       unitId: unit.id,
-      reservationAmount: payload.reservationAmount || 250000,
+      reservationAmount: payload.reservationAmount,
       nextStep: `Upload reservation receipt for ${unit.unitCode}`,
     });
+    if (!moved.success) return moved;
 
     await logActivity({
       adminId: actor.id,
@@ -936,13 +1283,29 @@ export async function updateUnitPriceOrStatusAction(payload: {
   paymentPlanSummary?: string;
 }): Promise<ActionResult> {
   try {
-    const { user: actor } = await requireAuth();
-    if (actor.role !== "SUPER_ADMIN" && actor.role !== "DEV_ADMIN") {
-      return { success: false, error: "Managers only: price & status updates require manager permissions." };
-    }
+    const { user: actor } = await requirePermission("units.manage");
 
     const [unit] = await db.select().from(reUnits).where(eq(reUnits.id, payload.unitId)).limit(1);
     if (!unit) return { success: false, error: "Unit not found." };
+
+    // Price edits are ADMIN-only (Section 3) and always audited
+    if (Number(payload.price) !== Number(unit.price) && normalizeSkyLuxRole(actor.role) !== "ADMIN") {
+      return { success: false, error: "Only the General Admin can change unit prices." };
+    }
+    // Status changes away from a live deal must go through the deal (cancel / stage) — never manual
+    if (payload.status !== unit.status) {
+      const activeDeals = await db
+        .select({ id: financeContracts.id })
+        .from(financeContracts)
+        .where(and(eq(financeContracts.unitId, unit.id), ne(financeContracts.status, "CANCELLED")));
+      if (activeDeals.length > 0) {
+        return {
+          success: false,
+          error:
+            "This unit has an active deal. Change its status from the Deals screen (advance or cancel the deal).",
+        };
+      }
+    }
 
     const oldPrice = unit.price;
     const oldStatus = unit.status;
@@ -985,7 +1348,7 @@ export async function createSkyLuxDealAction(payload: {
   leadId: number;
   unitId: number;
   dealStage: "OFFER_EOI" | "RESERVED" | "CONTRACT_SIGNED";
-  eoiAmount: number;
+  eoiAmount?: number;
   reservationAmount?: number;
 }): Promise<ActionResult> {
   return moveLeadStageAction({
@@ -993,8 +1356,21 @@ export async function createSkyLuxDealAction(payload: {
     targetStage: payload.dealStage,
     unitId: payload.unitId,
     eoiAmount: payload.eoiAmount,
-    reservationAmount: payload.reservationAmount || 0,
+    reservationAmount: payload.reservationAmount,
   });
+}
+
+async function checkDealScope(
+  actor: Actor,
+  deal: { agentUserId: string | null; status: string },
+  access: "manage" | "approve" | "payment",
+) {
+  const role = normalizeSkyLuxRole(actor.role);
+  if (deal.status === "CANCELLED") throw new Error("Cancelled contract");
+  if (role === "ADMIN" || (role === "FINANCE" && access === "payment")) return;
+  if (role !== "MANAGER" && !(role === "SALES" && access === "manage")) throw new Error("Forbidden");
+  const scope = await getScopedTeamUserIds(actor);
+  if (!deal.agentUserId || !scope?.includes(deal.agentUserId)) throw new Error("Deal outside your team");
 }
 
 export async function attachDealDocumentAction(payload: {
@@ -1004,6 +1380,14 @@ export async function attachDealDocumentAction(payload: {
   url: string;
 }): Promise<ActionResult> {
   try {
+    const prefix = "/api/deal-documents?key=";
+    const key = payload.url?.slice(prefix.length);
+    if (
+      !payload.url?.startsWith(prefix) ||
+      !key?.startsWith(payload.dealId + "/") ||
+      !/^\d+\/[a-f0-9-]{36}$/.test(key)
+    )
+      throw new Error("Upload a valid file first");
     const { user: actor } = await requireAuth();
     const [deal] = await db
       .select()
@@ -1011,28 +1395,23 @@ export async function attachDealDocumentAction(payload: {
       .where(eq(financeContracts.id, payload.dealId))
       .limit(1);
     if (!deal) return { success: false, error: "Deal not found." };
+    await checkDealScope(actor, deal, "manage");
 
-    const docs = [
-      ...(deal.documents || []),
-      {
-        id: `doc-${Date.now()}`,
-        name: payload.name,
-        docType: payload.docType,
-        url: payload.url,
-        uploadedAt: new Date().toISOString(),
-      },
-    ];
-
-    await db
-      .update(financeContracts)
-      .set({ documents: docs })
-      .where(eq(financeContracts.id, deal.id));
-
-    await logActivity({
-      adminId: actor.id,
-      leadId: deal.leadId || undefined,
-      action: "deal.document_uploaded",
-      metadata: { contractNo: deal.contractNo, docName: payload.name, docType: payload.docType },
+    const { supabaseAdmin } = await import("@/lib/supabase");
+    const { data: exists } = await supabaseAdmin.storage.from("skylux-private-documents").exists(key);
+    if (!exists) throw new Error("Document not found in storage");
+    if (!["EOI_FORM","RESERVATION_RECEIPT","SIGNED_CONTRACT","COMMISSION_INVOICE"].includes(payload.docType) || !payload.name?.trim()) throw Error("Invalid document details");
+    await db.transaction(async tx=>{
+      const [current]=await tx.select().from(financeContracts).where(eq(financeContracts.id,deal.id)).for("update");
+      if(!current || current.status==="CANCELLED" || current.agentUserId!==deal.agentUserId) throw Error("Deal changed. Refresh and retry.");
+      const docs=current.documents||[];
+      if(docs.some(doc=>doc.url===payload.url))return;
+      const document={id:crypto.randomUUID(),name:payload.name.trim(),docType:payload.docType,url:payload.url,uploadedAt:new Date().toISOString()};
+      await tx.update(financeContracts).set({documents:[...docs,document]}).where(eq(financeContracts.id,current.id));
+      await tx.insert(activityLogs).values({
+        adminId:actor.id,leadId:current.leadId,action:"deal.document_uploaded",
+        metadata:{contractNo:current.contractNo,docName:document.name,docType:document.docType}
+      });
     });
 
     revalidateAllCrmPaths(deal.leadId || undefined);
@@ -1057,49 +1436,56 @@ export async function recordSkyLuxDealPaymentAction(payload: {
       .where(eq(financeContracts.id, payload.dealId))
       .limit(1);
     if (!deal) return { success: false, error: "Deal not found." };
+    await checkDealScope(actor, deal, "payment");
+    if (!Number.isFinite(payload.amount) || payload.amount <= 0) throw new Error("Positive payment required");
 
-    if (payload.paymentKind === "EOI") {
-      await db
-        .update(financeContracts)
-        .set({ eoiAmount: String(Number(deal.eoiAmount || 0) + payload.amount) })
-        .where(eq(financeContracts.id, deal.id));
-    } else if (payload.paymentKind === "RESERVATION") {
-      await db
-        .update(financeContracts)
-        .set({ reservationAmount: String(Number(deal.reservationAmount || 0) + payload.amount) })
-        .where(eq(financeContracts.id, deal.id));
-    } else {
-      await db.insert(financeInstallments).values({
-        contractId: deal.id,
-        installmentNo: Math.floor(10 + Math.random() * 90),
-        title:
-          payload.paymentKind === "CONTRACT_DOWNPAYMENT"
-            ? "Contract Down Payment"
-            : "Buyer Installment Payment",
-        dueDate: payload.paidDate,
+    await db.transaction(async (tx) => {
+      const [locked] = await tx
+        .select()
+        .from(financeContracts)
+        .where(eq(financeContracts.id, deal.id))
+        .for("update");
+      if (!locked || locked.status === "CANCELLED") throw new Error("Inactive deal");
+      if (payload.paymentKind === "EOI") {
+        await tx
+          .update(financeContracts)
+          .set({ eoiAmount: String(Number(locked.eoiAmount || 0) + payload.amount) })
+          .where(eq(financeContracts.id, deal.id));
+      } else if (payload.paymentKind === "RESERVATION") {
+        await tx
+          .update(financeContracts)
+          .set({ reservationAmount: String(Number(locked.reservationAmount || 0) + payload.amount) })
+          .where(eq(financeContracts.id, deal.id));
+      } else {
+        await tx.insert(financeInstallments).values({
+          contractId: deal.id,
+          installmentNo: Math.floor(10 + Math.random() * 90),
+          title:
+            payload.paymentKind === "CONTRACT_DOWNPAYMENT" ? "Contract Down Payment" : "Buyer Installment Payment",
+          dueDate: payload.paidDate,
+          amount: String(payload.amount),
+          paidAmount: String(payload.amount),
+          paymentMethod: payload.paymentMethod || "BANK_TRANSFER",
+          pdcStatus: "CLEARED",
+          status: "PAID",
+          paidAt: new Date(payload.paidDate),
+        });
+      }
+
+      await tx.insert(financeTransactions).values({
+        referenceNo: `SLX-PAY-${Date.now().toString().slice(-6)}`,
+        type: "INCOME",
+        category: "DOWN_PAYMENT",
+        projectTag: deal.projectName,
+        unitTag: deal.unitCode,
+        description: `${payload.paymentKind} payment from ${deal.clientName} (${deal.unitCode})`,
         amount: String(payload.amount),
-        paidAmount: String(payload.amount),
         paymentMethod: payload.paymentMethod || "BANK_TRANSFER",
-        pdcStatus: "CLEARED",
-        status: "PAID",
-        paidAt: new Date(payload.paidDate),
+        status: "CLEARED",
+        transactionDate: payload.paidDate,
+        createdBy: actor.id,
       });
-    }
-
-    await db.insert(financeTransactions).values({
-      referenceNo: `SLX-PAY-${Date.now().toString().slice(-6)}`,
-      type: "INCOME",
-      category: "DOWN_PAYMENT",
-      projectTag: deal.projectName,
-      unitTag: deal.unitCode,
-      description: `${payload.paymentKind} payment from ${deal.clientName} (${deal.unitCode})`,
-      amount: String(payload.amount),
-      paymentMethod: payload.paymentMethod || "BANK_TRANSFER",
-      status: "CLEARED",
-      transactionDate: payload.paidDate,
-      createdBy: actor.id,
     });
-
     await logActivity({
       adminId: actor.id,
       leadId: deal.leadId || undefined,
@@ -1127,7 +1513,12 @@ export async function updateDealCommissionSplitAction(payload: {
       .where(eq(financeContracts.id, payload.dealId))
       .limit(1);
     if (!deal) return { success: false, error: "Deal not found." };
+    await checkDealScope(actor, deal, "approve");
 
+    if (deal.agentUserId === actor.id || deal.dealStage === "COMMISSION_COLLECTED")
+      throw new Error("Cannot approve your own or a settled commission");
+    if ([payload.commissionRate, payload.agentSharePercent].some((n) => !Number.isFinite(n) || n < 0 || n > 100))
+      throw new Error("Enter percentages between 0 and 100");
     const totalComm = (Number(deal.unitPrice || 0) * payload.commissionRate) / 100;
 
     await db
@@ -1169,63 +1560,25 @@ export async function advanceSkyLuxDealStageAction(payload: {
       .where(eq(financeContracts.id, payload.dealId))
       .limit(1);
     if (!deal) return { success: false, error: "Deal not found." };
+    await checkDealScope(actor, deal, "manage");
 
-    await db
-      .update(financeContracts)
-      .set({
-        dealStage: payload.nextStage,
-        status:
-          payload.nextStage === "CONTRACT_SIGNED" || payload.nextStage === "COMMISSION_COLLECTED"
-            ? "CONTRACTED"
-            : "RESERVED",
-      })
-      .where(eq(financeContracts.id, deal.id));
-
-    if (deal.leadId) {
-      await db
-        .update(businessRequests)
-        .set({
-          status: payload.nextStage,
-          nextStep:
-            payload.nextStage === "COMMISSION_COLLECTED"
-              ? "Won · Commission collected"
-              : getSkyLuxStageDef(payload.nextStage).neededToMoveOnEn,
-          updatedAt: new Date(),
-        })
-        .where(eq(businessRequests.id, deal.leadId));
-    }
-
-    if (deal.unitId) {
-      await db
-        .update(reUnits)
-        .set({
-          status:
-            payload.nextStage === "CONTRACT_SIGNED" || payload.nextStage === "COMMISSION_COLLECTED"
-              ? "SOLD"
-              : "RESERVED",
-          updatedAt: new Date(),
-        })
-        .where(eq(reUnits.id, deal.unitId));
-    }
-
-    await logActivity({
-      adminId: actor.id,
-      leadId: deal.leadId || undefined,
-      action: "deal.stage_advanced",
-      metadata: { contractNo: deal.contractNo, nextStage: payload.nextStage },
+    if (!deal.leadId || !deal.unitId) throw new Error("Resolve missing lead or unit first");
+    return await moveLeadStageAction({
+      leadId: deal.leadId,
+      unitId: deal.unitId,
+      targetStage: payload.nextStage,
+      eoiAmount: Number(deal.eoiAmount),
+      reservationAmount: Number(deal.reservationAmount),
+      contractDate: deal.signedAt || undefined,
+      finalPrice: Number(deal.unitPrice),
+      commissionAmount: Number(deal.commissionAmount) || undefined,
     });
-
-    revalidateAllCrmPaths(deal.leadId || undefined, deal.unitId || undefined);
-    return { success: true };
   } catch (err) {
     return { success: false, error: err instanceof Error ? err.message : "Failed to advance deal" };
   }
 }
 
-export async function cancelSkyLuxDealAction(payload: {
-  dealId: number;
-  reason: string;
-}): Promise<ActionResult> {
+export async function cancelSkyLuxDealAction(payload: { dealId: number; reason: string }): Promise<ActionResult> {
   try {
     const { user: actor } = await requireAuth();
     if (!payload.reason?.trim()) {
@@ -1238,44 +1591,50 @@ export async function cancelSkyLuxDealAction(payload: {
       .where(eq(financeContracts.id, payload.dealId))
       .limit(1);
     if (!deal) return { success: false, error: "Deal not found." };
+    await checkDealScope(actor, deal, "approve");
+    if(deal.agentUserId===actor.id)throw Error("A different manager must approve cancellation");
 
-    await db
-      .update(financeContracts)
-      .set({
-        dealStage: "CANCELLED",
-        status: "CANCELLED",
-        cancelReason: payload.reason.trim(),
-      })
-      .where(eq(financeContracts.id, deal.id));
-
-    // Free unit back to AVAILABLE (PDF Page 15 Button 5!)
-    if (deal.unitId) {
-      await db
-        .update(reUnits)
+    await db.transaction(async (tx) => {
+      const [cancelled] = await tx
+        .update(financeContracts)
         .set({
-          status: "AVAILABLE",
-          buyerName: null,
-          reservedForLeadId: null,
-          soldByUserId: null,
-          soldByName: null,
-          soldAt: null,
-          updatedAt: new Date(),
+          dealStage: "CANCELLED",
+          status: "CANCELLED",
+          cancelReason: payload.reason.trim(),
         })
-        .where(eq(reUnits.id, deal.unitId));
-    }
+        .where(and(eq(financeContracts.id, deal.id), ne(financeContracts.status, "CANCELLED")))
+        .returning();
+      if (!cancelled) throw new Error("Already cancelled");
 
-    if (deal.leadId) {
-      await db
-        .update(businessRequests)
-        .set({
-          status: "LOST",
-          lostReason: payload.reason.trim(),
-          nextStep: `Deal cancelled · ${payload.reason.trim()}`,
-          updatedAt: new Date(),
-        })
-        .where(eq(businessRequests.id, deal.leadId));
-    }
+      // Free unit back to AVAILABLE (PDF Page 15 Button 5!)
+      if (deal.unitId) {
+        await tx
+          .update(reUnits)
+          .set({
+            status: "AVAILABLE",
+            buyerName: null,
+            reservedForLeadId: null,
+            soldByUserId: null,
+            soldByName: null,
+            soldAt: null,
+            updatedAt: new Date(),
+          })
+          .where(eq(reUnits.id, deal.unitId));
+      }
 
+      if (deal.leadId) {
+        await tx
+          .update(businessRequests)
+          .set({
+            status: "LOST",
+            followUpAt: null,
+            lostReason: payload.reason.trim(),
+            nextStep: `Deal cancelled · ${payload.reason.trim()}`,
+            updatedAt: new Date(),
+          })
+          .where(eq(businessRequests.id, deal.leadId));
+      }
+    });
     await logActivity({
       adminId: actor.id,
       leadId: deal.leadId || undefined,
@@ -1309,7 +1668,10 @@ export async function createSkyLuxTaskAction(payload: {
 }): Promise<ActionResult> {
   try {
     const { user: actor } = await requireAuth();
-    const due = new Date(payload.dueAtIso);
+    const taskScope = await getScopedTeamUserIds(actor);
+    if (payload.assignedTo && taskScope && !taskScope.includes(payload.assignedTo)) throw new Error("Forbidden");
+    const due = parseCairoLocalToDate(payload.dueAtIso);
+    if (isPastInCairo(due, 0)) throw new Error("Date must be in the future");
     if (isNaN(due.getTime())) return { success: false, error: "Valid due date & time required." };
 
     let leadName = payload.leadName || "Walk-in Client";
@@ -1318,12 +1680,9 @@ export async function createSkyLuxTaskAction(payload: {
     let ownerId = payload.assignedTo || actor.id;
 
     if (payload.leadId) {
-      const [l] = await db
-        .select()
-        .from(businessRequests)
-        .where(eq(businessRequests.id, payload.leadId))
-        .limit(1);
+      const [l] = await db.select().from(businessRequests).where(eq(businessRequests.id, payload.leadId)).limit(1);
       if (l) {
+        await assertLeadAccess(actor, l);
         leadName = l.name;
         leadPhone = l.phone;
         area = l.area || area;
@@ -1382,8 +1741,11 @@ export async function completeSkyLuxTaskAction(payload: {
 
     const [task] = await db.select().from(crmTasks).where(eq(crmTasks.id, payload.taskId)).limit(1);
     if (!task) return { success: false, error: "Task not found." };
+    const taskScope = await getScopedTeamUserIds(actor);
+    if (taskScope && !taskScope.includes(task.assignedTo || "")) throw new Error("Forbidden");
 
-    const nextDue = new Date(payload.nextStepDueIso);
+    const nextDue = parseCairoLocalToDate(payload.nextStepDueIso);
+    if (isPastInCairo(nextDue, 0)) throw new Error("Date must be in the future");
     if (isNaN(nextDue.getTime())) return { success: false, error: "Valid next step date required." };
 
     await db
@@ -1453,8 +1815,11 @@ export async function rescheduleSkyLuxTaskAction(payload: {
     const { user: actor } = await requireAuth();
     const [task] = await db.select().from(crmTasks).where(eq(crmTasks.id, payload.taskId)).limit(1);
     if (!task) return { success: false, error: "Task not found." };
+    const taskScope = await getScopedTeamUserIds(actor);
+    if (taskScope && !taskScope.includes(task.assignedTo || "")) throw new Error("Forbidden");
 
-    const nextDue = new Date(payload.newDueIso);
+    const nextDue = parseCairoLocalToDate(payload.newDueIso);
+    if (isPastInCairo(nextDue, 0)) throw new Error("Date must be in the future");
     if (isNaN(nextDue.getTime())) return { success: false, error: "Valid reschedule date required." };
 
     const moves = (task.rescheduleCount || 0) + 1;
@@ -1504,13 +1869,10 @@ export async function rescheduleSkyLuxTaskAction(payload: {
 // ============================================================
 export async function logSkyLuxReportExportAction(filters: Record<string, string>): Promise<ActionResult> {
   try {
-    const { user: actor } = await requireAuth();
-    if (actor.role !== "SUPER_ADMIN" && actor.role !== "DEV_ADMIN") {
-      return { success: false, error: "Managers only: exporting reports is restricted to Sales Managers & Owners." };
-    }
+    const { user: actor } = await requirePermission("export.execute");
     await logActivity({
       adminId: actor.id,
-      action: "report.exported_excel",
+      action: filters.format === "PDF" ? "report.exported_pdf" : "report.exported_excel",
       metadata: { exportedBy: actor.email, filters },
     });
     revalidatePath("/admin/audit-trail");
@@ -1530,7 +1892,16 @@ export async function updateSkyLuxSettingsAction(payload: {
   lostReasons?: SkyLuxLostReason[];
   whatsappTemplates?: SkyLuxWhatsappTemplate[];
   developerCommissions?: Array<{ developerId: number; commissionRate: number }>;
-  campaigns?: Array<{ id?: number; nameEn: string; nameAr: string; source: string; area: string; leadsCount: number; costPerLeadEgp: number; dealsCount: number }>;
+  campaigns?: Array<{
+    id?: number;
+    nameEn: string;
+    nameAr: string;
+    source: string;
+    area: string;
+    leadsCount: number;
+    costPerLeadEgp: number;
+    dealsCount: number;
+  }>;
 }): Promise<ActionResult> {
   try {
     const { user: actor } = await requireAuth();
@@ -1606,5 +1977,22 @@ export async function updateSkyLuxSettingsAction(payload: {
     return { success: true };
   } catch (err) {
     return { success: false, error: err instanceof Error ? err.message : "Failed to save settings" };
+  }
+}
+export async function transferPortfolio(from: string, to: string) {
+  try {
+    const { user: actor } = await requirePermission("leads.assign");
+    if (normalizeSkyLuxRole(actor.role) !== "ADMIN" || from === to) throw Error("Invalid transfer");
+    const ids = await db
+      .select({ id: businessRequests.id })
+      .from(businessRequests)
+      .where(and(eq(businessRequests.isArchived, false), eq(businessRequests.assignedTo, from)));
+    if (!ids.length) return { success: false, error: "No active leads" };
+    return bulkAssignSkyLuxLeadsAction(
+      ids.map((v) => v.id),
+      to,
+    );
+  } catch {
+    return { success: false, error: "Transfer failed" };
   }
 }

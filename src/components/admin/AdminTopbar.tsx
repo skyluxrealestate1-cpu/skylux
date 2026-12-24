@@ -9,6 +9,7 @@ import { useLanguage } from "@/components/LanguageContext";
 import NotificationBell from "@/components/admin/NotificationBell";
 import WorkerCheckInButton from "@/components/admin/WorkerCheckInButton";
 import type { MyTodayAttendanceStatus } from "@/db/queries/hr";
+import { getRoleLabel, normalizeSkyLuxRole } from "@/lib/rbac-shared";
 
 interface AdminTopbarProps {
   userName?: string;
@@ -24,7 +25,9 @@ export default function AdminTopbar({
 }: AdminTopbarProps) {
   const pathname = usePathname();
   const isDev = userRole === "DEV_ADMIN";
-  const isSuper = userRole === "SUPER_ADMIN" || isDev;
+  const normRole = normalizeSkyLuxRole(userRole);
+  const isSuper = normRole === "ADMIN" || isDev;
+  const isExternalAgent = normRole === "AGENT";
   const { theme, setTheme } = useTheme();
   const { language, setLanguage } = useLanguage();
   const isAr = language === "ar";
@@ -56,17 +59,7 @@ export default function AdminTopbar({
   };
 
   const shortName = userName.split(" (")[0];
-  const roleBadgeLabel = isDev
-    ? isAr
-      ? "المالك / المطور"
-      : "Owner"
-    : isSuper
-    ? isAr
-      ? `مدير المبيعات · ${shortName}`
-      : `Sales manager · ${shortName}`
-    : isAr
-    ? `المستشار: ${shortName}`
-    : `Agent: ${shortName}`;
+  const roleBadgeLabel = `${getRoleLabel(userRole, isAr)} · ${shortName}`;
 
   return (
     <header
@@ -87,11 +80,13 @@ export default function AdminTopbar({
         </span>
       </div>
 
-      {/* Right Controls: Attendance, Notifications, EN/ع Switch, Light/Dark Switch, Role Pill */}
+      {/* Right Controls: Attendance (in-house staff only, hidden for external AGENT), Notifications, EN/ع Switch, Light/Dark Switch, Role Pill */}
       <div className="flex items-center gap-2 sm:gap-2.5 max-lg:w-full max-lg:justify-between flex-wrap">
-        <div className="shrink-0">
-          <WorkerCheckInButton initialStatus={todayAttendance} />
-        </div>
+        {!isExternalAgent && (
+          <div className="shrink-0">
+            <WorkerCheckInButton initialStatus={todayAttendance} />
+          </div>
+        )}
 
         <NotificationBell isSuperAdmin={isSuper} />
 

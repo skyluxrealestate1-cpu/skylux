@@ -1,5 +1,6 @@
 "use client";
 
+import {getRoleLabel} from "@/lib/rbac-shared";
 import React, { useState } from "react";
 import { updateAdminUserAction, deleteAdminUserAction } from "@/app/admin-actions";
 import type { AdminRole } from "@/types";
@@ -44,7 +45,7 @@ export default function AdminRowActions({
     router.refresh();
   };
 
-  const nextRole: AdminRole = admin.role === "SUPER_ADMIN" ? "ADMIN" : "SUPER_ADMIN";
+  const [nextRole,setNextRole]=useState<AdminRole>("SALES");
 
   const executeRoleToggle = async () => {
     setLoading(true);
@@ -67,31 +68,16 @@ export default function AdminRowActions({
     }
   };
 
-  const roleLabel = admin.role === "SUPER_ADMIN"
-    ? (isArabic ? "مشرف عام" : "SUPER ADMIN")
-    : (isArabic ? "مسؤول" : "ADMIN");
-
-  const nextRoleLabel = nextRole === "SUPER_ADMIN"
-    ? (isArabic ? "مشرف عام" : "SUPER ADMIN")
-    : (isArabic ? "مسؤول" : "ADMIN");
-
+  const roleLabel=getRoleLabel(admin.role,isArabic);
+  const nextRoleLabel=getRoleLabel(nextRole,isArabic);
   return (
     <>
       <div className="flex items-center justify-end gap-2">
         {/* Role Badge / Toggle Button for SuperAdmin */}
         {isSuperAdmin && !isSelf ? (
-          <button
-            onClick={() => setConfirmRoleOpen(true)}
-            disabled={loading}
-            className={`px-2.5 py-1 rounded-md text-[10px] font-sans font-bold uppercase border transition-all ${
-              admin.role === "SUPER_ADMIN"
-                ? "bg-[#D4AF37]/10 text-[var(--crm-accent)] border-[#D4AF37]/30 hover:bg-[#D4AF37]/20"
-                : "bg-chip text-muted border-line hover:bg-chip-hover"
-            }`}
-            title={isArabic ? "اضغط للتبديل بين مشرف عام ومسؤول" : "Click to toggle Super Admin / Admin"}
-          >
-            {roleLabel}
-          </button>
+          <select className="field-input" value={admin.role} disabled={loading || ["DEV_ADMIN","SUPER_ADMIN"].includes(admin.role)} onChange={e=>{setNextRole(e.target.value as AdminRole);setConfirmRoleOpen(true)}}>
+            {Array.from(new Set([admin.role,"ADMIN","MANAGER","HR","SALES","AGENT","FINANCE"])).map(r=><option key={r} value={r}>{getRoleLabel(r,isArabic)}</option>)}
+          </select>
         ) : (
           <span
             className={`px-2.5 py-1 rounded-md text-[10px] font-sans font-bold uppercase border ${

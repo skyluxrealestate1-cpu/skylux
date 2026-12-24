@@ -1,5 +1,6 @@
 "use client";
 
+import { validateEgyptOrIntlPhone } from "@/lib/phone-validation";
 import SkySelect from "@/components/admin/SkySelect";
 import React, { useState } from "react";
 import Link from "next/link";
@@ -17,8 +18,7 @@ interface NewLeadModalProps {
 
 const AREAS = ["Madinaty", "Future City", "Wesal", "New Cairo", "New Capital"];
 const UNIT_TYPES = [
-  "Apartment, 3 bedrooms",
-  "Apartment, 2 bedrooms",
+  "Apartment",
   "Garden unit",
   "Standalone Villa",
   "Townhouse",
@@ -45,9 +45,9 @@ export default function NewLeadModal({
 
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
-  const [area, setArea] = useState("Madinaty");
-  const [unitType, setUnitType] = useState("Apartment, 3 bedrooms");
-  const [budgetLabel, setBudgetLabel] = useState("EGP 6–8M");
+  const [area, setArea] = useState("");
+  const [unitType, setUnitType] = useState("");
+  const [budgetLabel, setBudgetLabel] = useState("");
   const [source, setSource] = useState("PHONE_CALL");
   const [campaign, setCampaign] = useState("");
   const [assignedTo, setAssignedTo] = useState("");
@@ -56,19 +56,24 @@ export default function NewLeadModal({
   const [error, setError] = useState("");
   const [matchedLeadId, setMatchedLeadId] = useState<number | null>(null);
 
+  const [nameAr, setNameAr] = useState("");
+  const [bedrooms, setBedrooms] = useState("");
+  const [paymentMethod, setPaymentMethod] = useState("");
   if (!open) return null;
 
   const submitLead = async (allowDuplicate = false) => {
+    const check = validateEgyptOrIntlPhone(phone);
+    if (!check.valid) { setError((isAr ? check.errorAr : check.errorEn) || "Invalid phone"); return; }
     setLoading(true);
     setError("");
     const res = await createSkyLuxLeadAction({
-      name,
+      name, nameAr, bedrooms: bedrooms ? Number(bedrooms) : null, paymentMethod, lang: isAr ? "ar" : "en",
       phone,
       area,
       unitType,
       budgetLabel,
       source,
-      campaign: campaign || `${area} campaign`,
+      campaign,
       assignedTo: assignedTo || undefined,
       notes,
       allowDuplicate,
@@ -85,7 +90,7 @@ export default function NewLeadModal({
 
     onClose();
     setName("");
-    setPhone("");
+    setPhone(""); setArea(""); setUnitType(""); setBudgetLabel(""); setNameAr(""); setBedrooms(""); setPaymentMethod(""); setAssignedTo(""); setCampaign("");
     setNotes("");
     setMatchedLeadId(null);
     router.refresh();
@@ -187,14 +192,22 @@ export default function NewLeadModal({
 
             <div>
               <label className="block text-xs font-semibold text-muted mb-1">
-                {isAr ? "المنطقة المطلوبة" : "Area"}
+                {isAr ? "الاسم بالعربية" : "Arabic name"}
+              </label><input className="field-input" dir="rtl" value={nameAr} onChange={e=>setNameAr(e.target.value)}/>
+            </div>
+            <label>{isAr ? "عدد الغرف" : "Bedrooms"}<input className="field-input" type="number" min="0" max="100" value={bedrooms} onChange={e=>setBedrooms(e.target.value)}/></label>
+            <label>{isAr ? "طريقة الدفع" : "Payment method"}<select className="field-input" value={paymentMethod} onChange={e=>setPaymentMethod(e.target.value)}>
+              <option value="">—</option><option value="CASH">{isAr ? "نقدي" : "Cash"}</option><option value="INSTALLMENTS">{isAr ? "تقسيط" : "Installments"}</option><option value="MORTGAGE">{isAr ? "تمويل عقاري" : "Mortgage"}</option>
+            </select></label>
+            <div><label className="block text-xs font-semibold text-muted mb-1">
+                {isAr ? "المنطقة / المشروع" : "Area / project"}
               </label>
               <SkySelect
                 value={area}
                 onChange={(e) => setArea(e.target.value)}
                 className="field-input !py-2.5"
               >
-                {AREAS.map((a) => (
+                <option value="">{isAr ? "غير محدد" : "Unspecified"}</option>{AREAS.map((a) => (
                   <option key={a} value={a}>
                     {a}
                   </option>
@@ -228,7 +241,7 @@ export default function NewLeadModal({
                 onChange={(e) => setUnitType(e.target.value)}
                 className="field-input !py-2.5"
               >
-                {UNIT_TYPES.map((u) => (
+                <option value="">{isAr ? "غير محدد" : "Unspecified"}</option>{UNIT_TYPES.map((u) => (
                   <option key={u} value={u}>
                     {u}
                   </option>

@@ -7,6 +7,11 @@ import { user } from "@/db/schema";
 import { eq } from "drizzle-orm";
 import type { Permission, AdminRole } from "@/types";
 import { ALL_PERMISSIONS } from "@/types";
+import {
+  DEMO_ALLOWED_EMAILS,
+  getRoleDefaultPermissions,
+  normalizeSkyLuxRole,
+} from "@/lib/rbac";
 
 /**
  * Get the current admin session.
@@ -145,7 +150,7 @@ export async function getAdminSession() {
       const demoEmail = cookieStore.get("crm_demo_user_email")?.value;
       if (demoEmail) {
         const cleanDemoEmail = demoEmail.toLowerCase().trim();
-        if (!["admin@enterprise-demo.com", "sales@enterprise-demo.com", "operations@enterprise-demo.com"].includes(cleanDemoEmail)) {
+        if (!(DEMO_ALLOWED_EMAILS as readonly string[]).includes(cleanDemoEmail)) {
           return null;
         }
         const [dbUser] = await db
@@ -163,7 +168,7 @@ export async function getAdminSession() {
               id: dbUser.id,
               name: dbUser.name,
               email: dbUser.email,
-              role: (dbUser.role || "ADMIN") as AdminRole,
+              role: (dbUser.role || "SALES") as AdminRole,
               permissions: (dbUser.permissions || []) as Permission[],
               isActive: !isDeactivated,
             },
@@ -215,16 +220,17 @@ export async function getAdminSession() {
  * SUPER_ADMIN always has all permissions.
  */
 export function hasPermission(
-  user: { role: AdminRole; permissions: Permission[] },
+  user: { role: AdminRole | string; permissions: Permission[] },
   permission: Permission
 ): boolean {
-  if (user.role === "SUPER_ADMIN" || user.role === "DEV_ADMIN") return true;
+  const norm = normalizeSkyLuxRole(user.role);
+  if (norm === "ADMIN") return true;
+  const roleDefaults = getRoleDefaultPermissions(norm);
+  if (roleDefaults.includes(permission)) return true;
   if (user.permissions && user.permissions.length > 0) {
     return user.permissions.includes(permission);
   }
-  // Fallback to default permissions for the role
-  const defaults = getDefaultPermissions(user.role);
-  return defaults.includes(permission);
+  return false;
 }
 
 /**
@@ -275,18 +281,6 @@ export async function requireAuth() {
 /**
  * Get default permissions for a role.
  */
-export function getDefaultPermissions(role: AdminRole): Permission[] {
-  if (role === "SUPER_ADMIN" || role === "DEV_ADMIN") {
-    return [...ALL_PERMISSIONS];
-  }
-  // Default ADMIN permissions
-  return [
-    "leads.view",
-    "leads.update",
-    "leads.change_status",
-    "leads.change_priority",
-    "leads.add_notes",
-    "contacts.view",
-    "activity_logs.view",
-  ];
+export function getDefaultPermissions(role: AdminRole | string): Permission[] {
+  return getRoleDefaultPermissions(role);
 }

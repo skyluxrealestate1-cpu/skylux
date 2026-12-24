@@ -46,19 +46,45 @@ export type LeadSource = (typeof LEAD_SOURCES)[number];
 export const LEAD_PRIORITIES = ["LOW", "NORMAL", "HIGH", "URGENT"] as const;
 export type LeadPriority = (typeof LEAD_PRIORITIES)[number];
 
-// --- Admin Roles ---
-export const ADMIN_ROLES = ["SUPER_ADMIN", "ADMIN", "DEV_ADMIN"] as const;
+// --- Admin & Staff Roles (SkyLux 6-Role RBAC + Legacy Compatibility) ---
+export const SKYLUX_ROLES = [
+  "ADMIN",
+  "MANAGER",
+  "SALES",
+  "AGENT",
+  "HR",
+  "FINANCE",
+] as const;
+export type SkyLuxRole = (typeof SKYLUX_ROLES)[number];
+
+export const ADMIN_ROLES = [
+  ...SKYLUX_ROLES,
+  "SUPER_ADMIN",
+  "DEV_ADMIN",
+] as const;
 export type AdminRole = (typeof ADMIN_ROLES)[number];
 
 // --- Permissions ---
 export const ALL_PERMISSIONS = [
   "leads.view",
+  "leads.create",
   "leads.update",
   "leads.delete",
   "leads.assign",
   "leads.change_status",
   "leads.change_priority",
   "leads.add_notes",
+  "analytics.view",
+  "units.view",
+  "units.manage",
+  "units.edit_price",
+  "deals.view",
+  "deals.manage",
+  "deals.approve",
+  "deals.payments",
+  "commissions.view",
+  "commissions.approve",
+  "commissions.disburse",
   "contacts.view",
   "admins.view",
   "admins.create",
@@ -67,13 +93,18 @@ export const ALL_PERMISSIONS = [
   "admins.delete",
   "admins.manage_permissions",
   "activity_logs.view",
+  "backups.manage",
   "settings.view",
   "settings.update",
   "hr.view",
   "hr.manage",
+  "payroll.prepare",
   "payroll.process",
+  "payroll.approve",
+  "payroll.disburse",
   "finance.view",
   "finance.manage",
+  "export.execute",
 ] as const;
 
 export type Permission = (typeof ALL_PERMISSIONS)[number];
@@ -145,6 +176,8 @@ export interface LeadFilters {
   status?: LeadStatus | string;
   priority?: LeadPriority;
   assignedTo?: string;
+  assignedToIds?: string[];
+  includeArchived?: boolean;
   followUp?: "TODAY" | "OVERDUE" | "UPCOMING" | "UNSCHEDULED" | string;
   dateFrom?: string;
   dateTo?: string;

@@ -1,9 +1,10 @@
 "use client";
 
+import ReportExport from "@/components/admin/ReportExport";
 import SkySelect from "@/components/admin/SkySelect";
 import React, { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
-import * as XLSX from "xlsx";
+
 import {
   Users,
   UserPlus,
@@ -33,7 +34,7 @@ import {
   createLeaveRequestAction,
   reviewLeaveRequestAction,
   generatePayrollRunAction,
-  markPayrollRunPaidAction,
+  updateStaffPolicy,approvePayrollAction, markPayrollRunPaidAction,
 } from "@/app/admin/hr-payroll/hr-actions";
 import PayslipModal from "@/components/admin/hr/PayslipModal";
 
@@ -50,18 +51,34 @@ const DEPT_LABELS: Record<string, { en: string; ar: string }> = {
 };
 
 export default function HrPayrollClient({
-  data,
+  role,data: source,
   isManager = true,
 }: {
-  data: HrDashboardData;
+  role:string;data: HrDashboardData;
   isManager?: boolean;
 }) {
   const { language } = useLanguage();
   const isArabic = language === "ar";
   const router = useRouter();
+  const [from,setFrom]=useState("");
+  const [to,setTo]=useState("");
+  const [employee,setEmployee]=useState("");
+  const matches=(id:number)=>!employee||String(id)===employee;
+  const period=(from||"…")+" — "+(to||"…");
+  const data={...source,
+    attendance:source.attendance.filter(a=>matches(a.employeeId)&&(!from||a.date>=from)&&(!to||a.date<=to)),
+    leaves:source.leaves.filter(l=>matches(l.employeeId)&&(!from||l.endDate>=from)&&(!to||l.startDate<=to)),
+    payrollRuns:source.payrollRuns.filter(r=>(!from||r.periodMonth>=from.slice(0,7))&&(!to||r.periodMonth<=to.slice(0,7))),
+    payslips:source.payslips.filter(r=>matches(r.employeeId)&&(!from||r.periodMonth>=from.slice(0,7))&&(!to||r.periodMonth<=to.slice(0,7)))
+  };
+  const summaries=source.employees.filter(e=>matches(e.id)).map(e=>{
+    const logs=data.attendance.filter(a=>a.employeeId===e.id);
+    return [e.fullName,new Set(logs.filter(a=>a.checkIn).map(a=>a.date)).size,logs.filter(a=>a.status==="LATE").length,logs.filter(a=>a.status==="ABSENT").length,data.leaves.filter(l=>l.employeeId===e.id&&l.status==="APPROVED").length,logs.reduce((n,a)=>n+Number(a.hoursWorked),0).toFixed(2)];
+  });
+
   const headingFont = isArabic ? "font-arabic" : "font-sans";
 
-  const [activeTab, setActiveTab] = useState<"directory" | "attendance" | "leaves" | "payroll">("attendance");
+  const [activeTab, setActiveTab] = useState<"directory" | "attendance" | "leaves" | "payroll">(role==="FINANCE"?"payroll":"attendance");
   const [searchQuery, setSearchQuery] = useState("");
   const [attSearch, setAttSearch] = useState("");
   const [attDateFilter, setAttDateFilter] = useState<string>("ALL");
@@ -102,33 +119,33 @@ export default function HrPayrollClient({
     commissionRate: 1.75,
     brokerLicenseNo: "FRA-RE-2026-88",
     bankAccountIban: "EG380010000000000099123456",
-    hireDate: new Date().toISOString().split("T")[0],
+    hireDate: source.todayDate,
   });
 
   const [attForm, setAttForm] = useState({
     employeeId: data.employees[0]?.id || 0,
-    date: new Date().toISOString().split("T")[0],
-    checkIn: "09:30",
-    checkOut: "18:00",
+    date: source.todayDate,
+    checkIn: "",
+    checkOut: "",
     workLocation: "PROJECT_SITE",
-    siteName: "Mivida New Cairo — Villa Viewing",
+    siteName: "",
     status: "SITE_VISIT",
-    hoursWorked: 8.5,
-    notes: "Client compound tour & floor plan review",
+    hoursWorked: 0,
+    notes: "",
   });
 
   const [leaveForm, setLeaveForm] = useState({
     employeeId: data.employees[0]?.id || 0,
     leaveType: "ANNUAL",
-    startDate: new Date().toISOString().split("T")[0],
-    endDate: new Date().toISOString().split("T")[0],
-    daysCount: 2,
+    startDate: source.todayDate,
+    endDate: source.todayDate,
+    daysCount: 1,
     reason: "",
   });
 
   const [payrollForm, setPayrollForm] = useState({
-    periodMonth: "2026-12",
-    periodLabel: "December 2026",
+    periodMonth: source.todayDate.slice(0,7),
+    periodLabel: source.todayDate.slice(0,7),
     includeApprovedCommissions: true,
   });
 
@@ -148,7 +165,7 @@ export default function HrPayrollClient({
     );
   });
 
-  const visiblePayslips = selectedRunId
+  const visiblePayslips = selectedRunId && data.payrollRuns.some(r=>r.id===selectedRunId)
     ? data.payslips.filter((p) => p.payrollRunId === selectedRunId)
     : data.payslips;
 
@@ -229,7 +246,8 @@ export default function HrPayrollClient({
 
   const handleMarkRunPaid = async (runId: number) => {
     setBusyId(`pay-${runId}`);
-    const res = await markPayrollRunPaidAction(runId);
+    const draft=data.payrollRuns.find(r=>r.id===runId)?.status==="DRAFT";
+    const res = draft?await approvePayrollAction(runId):await markPayrollRunPaidAction(runId);
     setBusyId(null);
     if (res.success) {
       notify(
@@ -246,6 +264,34 @@ export default function HrPayrollClient({
 
   return (
     <div className="flex flex-col gap-6">
+      {activeTab!=="directory"&&<>
+        <div className="flex flex-wrap items-center gap-3">
+          <label>{isArabic?"من":"From"} <input type="date" max={to} value={from} onChange={e=>setFrom(e.target.value)}/></label>
+          <label>{isArabic?"إلى":"To"} <input type="date" min={from} value={to} onChange={e=>setTo(e.target.value)}/></label>
+          <select className="bg-surface" value={employee} onChange={e=>setEmployee(e.target.value)}><option value="">{isArabic?"كل الموظفين":"All staff"}</option>{source.employees.map(e=><option key={e.id} value={e.id}>{e.fullName}</option>)}</select>
+          {[1,7,30,0].map(n=><button className="border rounded p-2" key={n} onClick={()=>{setAttDateFilter("ALL");setFrom(n?new Date(Date.parse(source.todayDate)-(n-1)*86400000).toISOString().slice(0,10):"");setTo(n?source.todayDate:"")}}>{n?(n+(isArabic?" يوم":"d")):(isArabic?"الكل":"All")}</button>)}
+        </div>
+        {from&&to&&from>to&&<p role="alert">Invalid dates / فترة غير صالحة</p>}
+        <details><summary>{isArabic?"ملخص الموظفين":"Employee summary"}</summary>
+        <table className="w-full"><thead><tr>{["Staff / الموظف","Present / حضور","Late / تأخير","Absent / غياب","Leaves / إجازات","Hours / ساعات"].map(h=><th key={h}>{h}</th>)}</tr></thead><tbody>{summaries.map((r,i)=><tr key={i}>{r.map((v,j)=><td className="text-center" key={j}>{v}</td>)}</tr>)}</tbody></table></details>
+        {activeTab==="leaves"&&<ReportExport title="Leave / الإجازات" period={period} headers={["Employee / الموظف","From / من","To / إلى","Status / الحالة"]} rows={data.leaves.map(l=>[l.employeeName,l.startDate,l.endDate,l.status])}/>}
+        {activeTab==="payroll"&&<ReportExport title="Payroll / المرتبات" period={period} headers={["Employee / الموظف","Month / الشهر","Net / الصافي","Status / الحالة"]} rows={visiblePayslips.map(r=>[r.employeeName,r.periodMonth,Number(r.netSalary),r.paymentStatus])}/>}
+      </>}
+      {activeTab==="directory"&&isManager&&<details><summary>{isArabic?"الأهداف ورصيد الإجازات وخصومات التأخير":"Targets, annual leave and late deductions"}</summary>
+        {source.employees.map(e=>{
+          const used=source.leaves.filter(l=>l.employeeId===e.id&&l.status==="APPROVED"&&l.leaveType==="ANNUAL"&&l.startDate.slice(0,4)===source.todayDate.slice(0,4)).reduce((n,l)=>n+l.daysCount,0);
+          return <form key={e.id} className="flex flex-wrap gap-3 items-end border-b py-3 text-xs" onSubmit={async ev=>{
+            ev.preventDefault();const form=new FormData(ev.currentTarget);
+            const val=(k:string)=>form.get(k)?Number(form.get(k)):null;
+            try{await updateStaffPolicy(e.id,val("target"),val("leave"),val("fee"));router.refresh();notify("ok",isArabic?"تم الحفظ":"Saved")}catch{notify("err",isArabic?"تعذر الحفظ":"Save failed")}
+          }}>
+            <strong>{e.fullName}</strong>
+            <label>{isArabic?"الهدف الشهري":"Monthly target EGP"}<input className="block w-32" type="number" min="0" step=".01" name="target" defaultValue={e.monthlyTarget||""}/></label>
+            <label>{isArabic?"إجازات سنوية":"Annual days"}<input className="block w-20" type="number" min="0" max="366" name="leave" defaultValue={e.annualLeaveDays??""}/></label>
+            <span>{isArabic?"المتبقي":"Remaining"} {e.annualLeaveDays==null?"—":e.annualLeaveDays-used}</span>
+            <label>{isArabic?"خصم اليوم المتأخر":"EGP per late day"}<input className="block w-24" type="number" min="0" step=".01" name="fee" defaultValue={e.lateFee||""}/></label>
+            <button className="border rounded p-2">{isArabic?"حفظ":"Save"}</button>
+          </form>})}</details>}
       <PayslipModal
         payslip={selectedPayslip}
         onClose={() => setSelectedPayslip(null)}
@@ -270,22 +316,22 @@ export default function HrPayrollClient({
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
-          <button
+          {isManager && (<button
             type="button"
             onClick={() => setShowAddEmp(true)}
             className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-chip hover:bg-chip-hover text-ink border border-line text-xs font-sans font-bold transition-all cursor-pointer"
           >
             <UserPlus size={14} className="text-emerald-600 dark:text-emerald-400" />
             <span>{isArabic ? "إضافة موظف / وسيط" : "Add Staff / Broker"}</span>
-          </button>
-          <button
+          </button>)}
+          {isManager && (<button
             type="button"
             onClick={() => setShowGenPayroll(true)}
             className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#D4AF37] hover:bg-[#DEC164] text-[#0B1428] text-xs font-sans font-bold transition-all shadow-lg shadow-[#D4AF37]/20 cursor-pointer"
           >
             <Wallet size={14} />
             <span>{isArabic ? "إصدار مسير رواتب شهري" : "Run Monthly Payroll"}</span>
-          </button>
+          </button>)}
         </div>
       </div>
 
@@ -385,7 +431,7 @@ export default function HrPayrollClient({
           { id: "attendance", icon: Clock, en: "Attendance & Site Visits", ar: "الحضور والمعاينات" },
           { id: "leaves", icon: CalendarOff, en: "Leave Requests", ar: "الإجازات" },
           { id: "payroll", icon: Wallet, en: "Payroll Runs & Payslips", ar: "مسير الرواتب والقسائم" },
-        ].map((tab) => {
+        ].filter(tab=>role==="FINANCE"?tab.id==="payroll":role==="MANAGER"?tab.id!=="payroll":true).map((tab) => {
           const Icon = tab.icon;
           const active = activeTab === tab.id;
           return (
@@ -526,24 +572,7 @@ export default function HrPayrollClient({
           return true;
         });
 
-        const handleExportAttendanceExcel = () => {
-          const rows = filteredLogs.map((a) => ({
-            Date: a.date,
-            Code: a.employeeCode,
-            Employee: a.employeeName,
-            Department: a.department,
-            Check_In: a.checkIn || "—",
-            Check_Out: a.checkOut || "Active Now",
-            Location: a.siteName || a.workLocation,
-            Hours: parseFloat(a.hoursWorked || "0"),
-            Status: a.status,
-            Notes: a.notes || "",
-          }));
-          const ws = XLSX.utils.json_to_sheet(rows);
-          const wb = XLSX.utils.book_new();
-          XLSX.utils.book_append_sheet(wb, ws, "Attendance_Log");
-          XLSX.writeFile(wb, `SkyLux_Attendance_${data.todayDate}.xlsx`);
-        };
+
 
         const handleMarkAbsent = async (empId: number, empName: string) => {
           setBusyId(`absent-${empId}`);
@@ -702,21 +731,14 @@ export default function HrPayrollClient({
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={handleExportAttendanceExcel}
-                    className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-chip hover:bg-chip-hover text-ink border border-line text-xs font-bold cursor-pointer ${headingFont}`}
-                  >
-                    <FileSpreadsheet size={13} className="text-emerald-600 dark:text-emerald-400" />
-                    <span>{isArabic ? "تصدير Excel" : "Export Excel"}</span>
-                  </button>
-                  <button
+                  <ReportExport title="Attendance / الحضور" period={period} headers={["Employee / الموظف","Date / التاريخ","In / حضور","Out / انصراف","Hours / ساعات","Status / الحالة"]} rows={filteredLogs.map(a=>[a.employeeName,a.date,a.checkIn,a.checkOut,Number(a.hoursWorked),a.status])}/>
+                  {isManager && (<button
                     type="button"
                     onClick={() => setShowLogAtt(true)}
                     className={`px-3.5 py-2 rounded-xl bg-[#D4AF37] hover:bg-[#DEC164] text-[#0B1428] text-xs font-bold cursor-pointer ${headingFont}`}
                   >
                     + {isArabic ? "تسجيل يدوي" : "Log Manual Entry"}
-                  </button>
+                  </button>)}
                 </div>
               </div>
 
@@ -789,7 +811,7 @@ export default function HrPayrollClient({
                       </tr>
                     ) : (
                       filteredLogs.map((a) => {
-                        const isActiveShift = !a.checkOut && a.status !== "ABSENT";
+                        const isActiveShift = a.date===data.todayDate && !!a.checkIn && !a.checkOut && a.status !== "ABSENT";
                         return (
                           <tr key={a.id} className="hover:bg-chip/40 transition-colors">
                             <td className="py-3 px-4 font-sans text-ink" dir="ltr">{a.date}</td>
@@ -806,7 +828,7 @@ export default function HrPayrollClient({
                                   Active Now
                                 </span>
                               ) : (
-                                <span>{a.checkOut || "—"}</span>
+                                <span>{a.status==="INCOMPLETE_CHECKOUT"?(isArabic?"انصراف ناقص":"Missing checkout"):a.checkOut||"—"}</span>
                               )}
                             </td>
                             <td className="py-3 px-4">
@@ -817,7 +839,7 @@ export default function HrPayrollClient({
                               {a.notes && <div className="text-[10px] text-muted mt-0.5">{a.notes}</div>}
                             </td>
                             <td className="py-3 px-4 font-sans tabular-nums text-ink">
-                              {isActiveShift ? "—" : `${a.hoursWorked}h`}
+                              {isActiveShift ? "—" : `${a.hoursWorked}h`}{a.latitude!=null&&a.longitude!=null&&<span className="block text-xs" dir="ltr">GPS {a.latitude.toFixed(5)}, {a.longitude.toFixed(5)}</span>}
                             </td>
                             <td className="py-3 px-4 text-end">
                               <span
@@ -900,7 +922,7 @@ export default function HrPayrollClient({
                       </span>
                     </td>
                     <td className="py-3 px-4 text-end">
-                      {lv.status === "PENDING" ? (
+                      {lv.status === "PENDING" && (isManager||role==="MANAGER") ? (
                         <div className="inline-flex items-center gap-1.5">
                           <button
                             type="button"
@@ -940,13 +962,13 @@ export default function HrPayrollClient({
               <h2 className="text-xs font-sans font-bold uppercase tracking-wider text-ink">
                 {isArabic ? "مسيرات الرواتب الشهرية" : "Monthly Payroll Runs"}
               </h2>
-              <button
+              {isManager && (<button
                 type="button"
                 onClick={() => setShowGenPayroll(true)}
                 className="text-xs font-sans font-bold text-emerald-700 dark:text-emerald-400 hover:underline cursor-pointer"
               >
                 + {isArabic ? "مسير جديد" : "New Run"}
-              </button>
+              </button>)}
             </div>
             <div className="divide-y divide-line">
               {data.payrollRuns.map((run) => {
@@ -992,7 +1014,7 @@ export default function HrPayrollClient({
                       </div>
                     </div>
 
-                    {run.status !== "PAID" && (
+                    {((run.status==="DRAFT"&&role==="ADMIN")||(run.status==="APPROVED"&&["FINANCE","ADMIN"].includes(role))) && (
                       <button
                         type="button"
                         disabled={busyId === `pay-${run.id}`}
@@ -1244,7 +1266,7 @@ export default function HrPayrollClient({
             <div className="space-y-3 text-xs">
               <label className="block space-y-1">
                 <span className="text-muted font-sans">{isArabic ? "الشهر (YYYY-MM)" : "Period Month (YYYY-MM)"}</span>
-                <input required value={payrollForm.periodMonth} onChange={(e) => setPayrollForm({ ...payrollForm, periodMonth: e.target.value })} className="w-full px-3 py-2 rounded-xl bg-input border border-line text-ink" />
+                <input required value={payrollForm.periodMonth} onChange={(e) => setPayrollForm({ ...payrollForm, periodMonth: e.target.value, periodLabel:e.target.value })} className="w-full px-3 py-2 rounded-xl bg-input border border-line text-ink" />
               </label>
               <label className="block space-y-1">
                 <span className="text-muted font-sans">{isArabic ? "اسم الفترة" : "Period Label"}</span>

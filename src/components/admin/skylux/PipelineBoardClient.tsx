@@ -65,14 +65,15 @@ export default function PipelineBoardClient({
 
   // Lost reason prompt when dragging onto LOST
   const [pendingLostLead, setPendingLostLead] = useState<PipelineLeadItem | null>(null);
-  const [lostReason, setLostReason] = useState(data.lostReasons[0]?.labelEn || "");
+  const [lostReason, setLostReason] = useState("");
 
   // + Deal modal (PDF Page 12 Button 3)
   const [dealModalOpen, setDealModalOpen] = useState(false);
-  const [dealLeadId, setDealLeadId] = useState<number>(data.leads[0]?.id || 0);
-  const [dealUnitId, setDealUnitId] = useState<number>(data.availableUnits[0]?.id || 0);
+  const [dealLeadId, setDealLeadId] = useState<number>(0);
+  const [dealUnitId, setDealUnitId] = useState<number>(0);
   const [dealStage, setDealStage] = useState<"OFFER_EOI" | "RESERVED">("OFFER_EOI");
-  const [dealEoi, setDealEoi] = useState("100000");
+  const [dealEoi, setDealEoi] = useState("");
+  const [failure,setFailure]=useState("");
   const [busy, setBusy] = useState(false);
 
   const filteredLeads = data.leads.filter((l) => {
@@ -98,47 +99,53 @@ export default function PipelineBoardClient({
     }
 
     setBusy(true);
-    await moveLeadStageAction({
+    const result=await moveLeadStageAction({
       leadId: lead.id,
       targetStage,
-      unitId: data.availableUnits[0]?.id,
-      eoiAmount: lead.eoiAmount || 100000,
+      lang:isAr?"ar":"en",
     });
     setBusy(false);
+    if(!result.success){setFailure(result.error||"Update failed");return;}
+    setFailure("");
     router.refresh();
   };
 
   const confirmLostDrop = async () => {
     if (!pendingLostLead || !lostReason) return;
     setBusy(true);
-    await moveLeadStageAction({
+    const result=await moveLeadStageAction({
       leadId: pendingLostLead.id,
       targetStage: "LOST",
       lostReason,
     });
     setBusy(false);
+    if(!result.success){setFailure(result.error||"Update failed");return;}
+    setFailure("");
     setPendingLostLead(null);
     router.refresh();
   };
 
   const handleCreateDeal = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!dealLeadId || !dealUnitId) return;
+    if (!dealLeadId || !dealUnitId||!(Number(dealEoi)>0)){setFailure(isAr?"حدد العميل والوحدة والمبلغ":"Select a buyer, unit and payment amount");return;}
     setBusy(true);
-    await createSkyLuxDealAction({
+    const result=await createSkyLuxDealAction({
       leadId: dealLeadId,
       unitId: dealUnitId,
       dealStage,
-      eoiAmount: Number(dealEoi || 100000),
-      reservationAmount: dealStage === "RESERVED" ? 500000 : 0,
+      eoiAmount: dealStage==="OFFER_EOI"?Number(dealEoi):undefined,
+      reservationAmount: dealStage === "RESERVED" ? Number(dealEoi) : undefined,
     });
     setBusy(false);
+    if(!result.success){setFailure(result.error||"Update failed");return;}
+    setFailure("");
     setDealModalOpen(false);
     router.refresh();
   };
 
   return (
     <div className="space-y-5">
+      {failure&&<button type="button" role="alert" className="fixed top-6 right-6 z-[200] bg-rose-100 text-rose-900 p-4 rounded-xl" onClick={()=>setFailure("")}>{failure} ×</button>}
       {/* Header & Filters: 1 Agent: All ▾ | 2 Area: All ▾ | 3 + Deal (PDF Page 12) */}
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
@@ -185,7 +192,7 @@ export default function PipelineBoardClient({
           {/* 3 + Deal */}
           <button
             type="button"
-            onClick={() => setDealModalOpen(true)}
+            onClick={() => {setDealEoi("");setDealUnitId(0);setDealLeadId(0);setDealModalOpen(true)}}
             className="btn-lux-gold px-4 py-2 text-xs inline-flex items-center gap-1.5"
           >
             <Plus size={14} />
@@ -380,7 +387,7 @@ export default function PipelineBoardClient({
                 onChange={(e) => setDealLeadId(Number(e.target.value))}
                 className="field-input !py-2.5"
               >
-                {data.leads.map((l) => (
+                <option value={0}>{isAr?"اختيار":"Select"}</option>{data.leads.map((l) => (
                   <option key={l.id} value={l.id}>
                     {l.name} ({l.area})
                   </option>
@@ -397,7 +404,7 @@ export default function PipelineBoardClient({
                 onChange={(e) => setDealUnitId(Number(e.target.value))}
                 className="field-input !py-2.5"
               >
-                {data.availableUnits.map((u) => (
+                <option value={0}>{isAr?"اختيار":"Select"}</option>{data.availableUnits.map((u) => (
                   <option key={u.id} value={u.id}>
                     {u.title} · {u.areaName} ({formatEgpShort(u.price)})
                   </option>
@@ -412,7 +419,7 @@ export default function PipelineBoardClient({
                 </label>
                 <SkySelect
                   value={dealStage}
-                  onChange={(e) => setDealStage(e.target.value as "OFFER_EOI" | "RESERVED")}
+                  onChange={(e) => {setDealEoi("");setDealStage(e.target.value as "OFFER_EOI" | "RESERVED")}}
                   className="field-input !py-2.5"
                 >
                   <option value="OFFER_EOI">5. Offer / EOI</option>
@@ -421,7 +428,7 @@ export default function PipelineBoardClient({
               </div>
               <div>
                 <label className="block text-xs font-semibold text-muted mb-1">
-                  EOI Amount (EGP)
+                  {dealStage==="RESERVED"?"Reservation / الحجز (EGP)":"EOI / جدية الشراء (EGP)"}
                 </label>
                 <input
                   type="number"

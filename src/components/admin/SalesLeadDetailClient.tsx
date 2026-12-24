@@ -78,8 +78,8 @@ export default function LeadDetailClient({
     try {
       const res = await getLeadLiveUpdatesAction(lead.id);
       if (res.success && res.lead) {
-        setCurrentStatus(res.lead.status as any);
-        setCurrentPriority(res.lead.priority as any);
+        setCurrentStatus(res.lead.status as typeof currentStatus);
+        setCurrentPriority(res.lead.priority as typeof currentPriority);
         setCurrentAssignedTo(res.lead.assignedTo);
         setCurrentFollowUpAt(res.lead.followUpAt ? new Date(res.lead.followUpAt) : null);
         if (res.notes) {
@@ -137,7 +137,12 @@ export default function LeadDetailClient({
               <SourceBadge source={lead.source} />
               <StatusBadge status={currentStatus} />
               <PriorityBadge priority={currentPriority} />
-              <FollowUpBadge followUpAt={currentFollowUpAt} />
+              {currentStatus !== "COMMISSION_COLLECTED" &&
+                currentStatus !== "COMPLETED" &&
+                currentStatus !== "LOST" &&
+                currentStatus !== "CANCELLED" && (
+                  <FollowUpBadge followUpAt={currentFollowUpAt} />
+                )}
 
               {/* Real-Time Live Sync Indicator */}
               <div
@@ -409,7 +414,11 @@ export default function LeadDetailClient({
                       {t.admin.companyName}
                     </span>
                     <div className="text-ink font-semibold text-sm">
-                      {translateCompanyName(lead.area || lead.companyName, isArabic)}
+                      {lead.area
+                        ? translateCompanyName(lead.area, isArabic)
+                        : isArabic
+                        ? "غير محدد"
+                        : "Not specified"}
                     </div>
                   </div>
                   <div>
@@ -417,7 +426,11 @@ export default function LeadDetailClient({
                       {t.admin.industry}
                     </span>
                     <div className="text-ink font-medium">
-                      {translateLeadTerm(lead.unitType || lead.industry, isArabic)}
+                      {lead.unitType
+                        ? translateLeadTerm(lead.unitType, isArabic)
+                        : isArabic
+                        ? "غير محدد"
+                        : "Not specified"}
                     </div>
                   </div>
                   <div>
@@ -425,7 +438,20 @@ export default function LeadDetailClient({
                       {isArabic ? "الميزانية" : "Budget"}
                     </span>
                     <div className="text-ink font-medium">
-                      {lead.budgetLabel || "—"}
+                      {lead.budgetLabel || (isArabic ? "غير محدد" : "Not specified")}
+                    </div>
+                  </div>
+                  <div>
+                    <span className="text-muted font-sans text-[10px] uppercase block mb-1">
+                      {isArabic ? "عدد الغرف / السداد" : "Bedrooms / Payment"}
+                    </span>
+                    <div className="text-ink font-medium">
+                      {[
+                        lead.bedrooms ? `${lead.bedrooms} ${isArabic ? "غرف" : "BR"}` : null,
+                        lead.paymentMethod || null,
+                      ]
+                        .filter(Boolean)
+                        .join(" · ") || (isArabic ? "غير محدد" : "Not specified")}
                     </div>
                   </div>
                   <div>
@@ -433,7 +459,7 @@ export default function LeadDetailClient({
                       {isArabic ? "الخطوة التالية" : "Next step"}
                     </span>
                     <div className="text-ink font-medium">
-                      {lead.nextStep || "—"}
+                      {lead.nextStep || (isArabic ? "غير محدد" : "Not specified")}
                     </div>
                   </div>
                 </div>

@@ -1,3 +1,4 @@
+import {getScopedTeamUserIds,normalizeSkyLuxRole} from "@/lib/rbac";
 import React from "react";
 import Link from "next/link";
 import { redirect } from "next/navigation";
@@ -24,15 +25,18 @@ export default async function LeadDetailPage({ params, searchParams }: LeadDetai
   if (isNaN(leadId)) redirect("/admin/leads");
 
   const lead = await getBusinessRequestById(leadId);
-  if (!lead) redirect("/admin/leads");
+  if (!lead || lead.isArchived) redirect("/admin/leads");
 
   const session = await getAdminSession();
   if (!session) redirect("/admin/login");
+  const role=normalizeSkyLuxRole(session.user.role);
+  const scope=await getScopedTeamUserIds(session.user);
+  if(role==="HR"||role==="FINANCE")redirect("/admin/dashboard");
 
-  const isSuperAdmin = session.user.role === "SUPER_ADMIN" || session.user.role === "DEV_ADMIN";
+  const isSuperAdmin = role==="ADMIN"||role==="MANAGER";
   const isAssignedToUser = lead.assignedTo === session.user.id;
 
-  if (!isSuperAdmin && !isAssignedToUser) {
+  if (scope&&!scope.includes(lead.assignedTo||"")) {
     return (
       <div className="p-16 rounded-2xl bg-surface border border-[#9A2F2F]/30 text-center flex flex-col items-center justify-center gap-4 shadow-sm">
         <div className="w-12 h-12 rounded-xl bg-[#9A2F2F]/15 flex items-center justify-center text-[#9A2F2F]">
@@ -59,8 +63,8 @@ export default async function LeadDetailPage({ params, searchParams }: LeadDetai
   const [rawNotes, logs, admins, duplicates] = await Promise.all([
     getNotesByLeadId(leadId),
     isSuperAdmin ? getActivityLogsByLeadId(leadId) : [],
-    listAdmins(),
-    getDuplicateLeadsForSingleLead(lead.id, lead.phone, lead.secondaryPhone),
+    listAdmins().then(rows=>rows.filter(a=>!scope||scope.includes(a.id)).map(({id,name,email,role})=>({id,name,email,role}))),
+    getDuplicateLeadsForSingleLead(lead.id, lead.phone, lead.secondaryPhone,scope),
   ]);
 
   const notes =
@@ -103,7 +107,7 @@ export default async function LeadDetailPage({ params, searchParams }: LeadDetai
       notes={notes}
       logs={logs}
       admins={admins}
-      availableUnits={inventory.units.map((u) => ({
+      availableUnits={inventory.units.filter(u => u.status === "AVAILABLE").map((u) => ({
         id: u.id,
         unitCode: u.unitCode,
         displayTitle: u.displayTitle,

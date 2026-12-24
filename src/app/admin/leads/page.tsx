@@ -1,3 +1,4 @@
+import {getScopedTeamUserIds,normalizeSkyLuxRole} from "@/lib/rbac";
 import React from "react";
 import { listBusinessRequests, getDuplicateLeadsMapForLeads } from "@/db/queries/business-requests";
 import { listAdmins } from "@/db/queries/admins";
@@ -25,8 +26,11 @@ interface LeadsPageProps {
 export default async function AdminLeadsPage({ searchParams }: LeadsPageProps) {
   const session = await getAdminSession();
   if (!session) redirect("/admin/login");
+  const role=normalizeSkyLuxRole(session.user.role);
+  const scope=await getScopedTeamUserIds(session.user);
+  if(role==="HR"||role==="FINANCE")redirect("/admin/dashboard");
 
-  const isSuperAdmin = session.user.role === "SUPER_ADMIN" || session.user.role === "DEV_ADMIN";
+  const isSuperAdmin = role==="ADMIN"||role==="MANAGER";
   const params = await searchParams;
   const page = parseInt(params.page || "1", 10);
   const search = params.search || "";
@@ -40,7 +44,7 @@ export default async function AdminLeadsPage({ searchParams }: LeadsPageProps) {
   const assignedTo = isSuperAdmin ? (params.assignedTo || "") : session.user.id;
 
   const result = await listBusinessRequests({
-    search,
+    scope, search,
     source: source ? (source as LeadSource) : undefined,
     status: status ? (status as LeadStatus) : undefined,
     priority: priority ? (priority as LeadPriority) : undefined,
@@ -52,10 +56,10 @@ export default async function AdminLeadsPage({ searchParams }: LeadsPageProps) {
   });
 
   const duplicateMap = await getDuplicateLeadsMapForLeads(
-    result.data.map((l) => ({ id: l.id, phone: l.phone, secondaryPhone: l.secondaryPhone }))
+    result.data.map((l) => ({ id: l.id, phone: l.phone, secondaryPhone: l.secondaryPhone })), scope
   );
 
-  const admins = await listAdmins();
+  const admins = (await listAdmins()).filter(a=>!scope||scope.includes(a.id)).map(({id,name})=>({id,name}));
 
   return (
     <LeadsListClient

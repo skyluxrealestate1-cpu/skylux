@@ -18,6 +18,12 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ success: false, error: "No file provided" }, { status: 400 });
     }
 
+    if (!(file instanceof File)||file.size>4*1024*1024||!file.size) return NextResponse.json({success:false,error:"File must be under 4 MB"},{status:400});
+    const magic=Buffer.from(await file.slice(0,12).arrayBuffer());
+    const valid=(file.type==="image/jpeg"&&magic.toString("hex").startsWith("ffd8ff"))||
+      (file.type==="image/png"&&magic.toString("hex").startsWith("89504e470d0a1a0a"))||
+      (file.type==="image/webp"&&magic.toString("ascii",0,4)==="RIFF"&&magic.toString("ascii",8,12)==="WEBP");
+    if(!valid)return NextResponse.json({success:false,error:"Invalid JPG, PNG or WebP"},{status:400});
     // Ensure bucket exists (create if not)
     try {
       const { data: buckets } = await supabaseAdmin.storage.listBuckets();
@@ -43,7 +49,7 @@ export async function POST(req: NextRequest) {
       .from(OFFICE_BUCKET_NAME)
       .upload(filePath, buffer, {
         contentType: file.type || "image/jpeg",
-        upsert: true,
+        upsert: false,
       });
 
     if (uploadError) {

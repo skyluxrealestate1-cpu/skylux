@@ -1,5 +1,6 @@
 "use client";
 
+import InventoryMedia from "@/components/admin/InventoryMedia";
 import SkySelect from "@/components/admin/SkySelect";
 import React, { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
@@ -116,6 +117,11 @@ export default function DevelopersInventoryClient({
   // Modals
   const [showAddDev, setShowAddDev] = useState(false);
   const [showAddSector, setShowAddSector] = useState(false);
+  const [photos,setPhotos]=useState<string[]>([]);
+  const [planUrl,setPlanUrl]=useState("");
+  const [uploadingPhotos,setUploadingPhotos]=useState(false);
+  const [uploadingPlan,setUploadingPlan]=useState(false);
+  const mediaPending=uploadingPhotos||uploadingPlan;
   const [showAddUnits, setShowAddUnits] = useState(false);
   const [showEditPlans, setShowEditPlans] = useState(false);
   const [activeUnit, setActiveUnit] = useState<ReUnit | null>(null);
@@ -138,7 +144,7 @@ export default function DevelopersInventoryClient({
     nameAr: "",
     unitPrefix: "APT",
     numberOfApartments: 16,
-    avgPrice: 9500000,
+    avgPrice: 0,
     avgAreaSqm: 165,
     paymentPlans: makeInitialPlans(),
   });
@@ -150,12 +156,12 @@ export default function DevelopersInventoryClient({
   const [addUnitsMode, setAddUnitsMode] = useState<"BULK" | "SINGLE">("BULK");
   const [addUnitsForm, setAddUnitsForm] = useState({
     count: 4,
-    avgPrice: 9500000,
+    avgPrice: 0,
     avgAreaSqm: 165,
     unitCode: "",
     floor: 5,
     areaSqm: 170,
-    price: 9800000,
+    price: 0,
   });
 
   // Live background sync every 8 seconds so units marked SOLD turn RED for everyone
@@ -217,13 +223,14 @@ export default function DevelopersInventoryClient({
     setAddUnitsMode("BULK");
     setAddUnitsForm({
       count: 4,
-      avgPrice: Number(activeSector.avgPrice || 9500000),
+      avgPrice: Number(activeSector.avgPrice || 0),
       avgAreaSqm: Number(activeSector.avgAreaSqm || 165),
       unitCode: `${activeSector.unitPrefix}-${100 + nextNum}`,
       floor: Math.floor(nextNum / 4) + 1,
       areaSqm: Number(activeSector.avgAreaSqm || 165),
-      price: Number(activeSector.avgPrice || 9500000),
+      price: Number(activeSector.avgPrice || 0),
     });
+    setPhotos([]);setPlanUrl("");
     setShowAddUnits(true);
   };
 
@@ -272,7 +279,7 @@ export default function DevelopersInventoryClient({
         nameAr: "",
         unitPrefix: "APT",
         numberOfApartments: 16,
-        avgPrice: 9500000,
+        avgPrice: 0,
         avgAreaSqm: 165,
         paymentPlans: makeInitialPlans(),
       });
@@ -308,10 +315,11 @@ export default function DevelopersInventoryClient({
 
   const handleAddUnitsToOpenSector = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!activeSector) return;
+    if (!activeSector || mediaPending || busy) return;
     setBusy(true);
     const res = await addUnitsToSectorAction({
       sectorId: activeSector.id,
+      photos, floorPlanUrl:planUrl,
       mode: addUnitsMode,
       count: addUnitsForm.count,
       avgPrice: addUnitsForm.avgPrice,
@@ -708,7 +716,7 @@ export default function DevelopersInventoryClient({
                   <div className="flex flex-wrap items-center gap-2.5">
                     <h2 className="text-base font-extrabold text-ink">
                       {isArabic ? activeSector.nameAr : activeSector.nameEn}
-                    </h2>
+                    </h2><InventoryMedia key={activeSector.id} id={activeSector.id} kind="sector" editable={isSuperAdmin} initial={activeSector.coverImage?[activeSector.coverImage]:[]}/>
                     <span className={`px-2 py-0.5 rounded-md bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border border-emerald-500/30 text-[10px] font-bold ${headingFont}`}>
                       {activeSector.availableCount} {isArabic ? "متاح" : "Available"}
                     </span>
@@ -947,6 +955,8 @@ export default function DevelopersInventoryClient({
             onClick={(e) => e.stopPropagation()}
             className="w-full max-w-lg rounded-2xl bg-surface border border-line p-6 space-y-4 shadow-2xl max-h-[90vh] overflow-y-auto"
           >
+            <InventoryMedia kind="photos" id={activeUnit.id} initial={activeUnit.photos||[]} editable={isSuperAdmin}/>
+            <InventoryMedia kind="plan" id={activeUnit.id} initial={activeUnit.floorPlanUrl?[activeUnit.floorPlanUrl]:[]} editable={isSuperAdmin}/>
             {activeUnit.status === "AVAILABLE" ? (
               <form onSubmit={handleMarkSold} className="space-y-4">
                 <div className="flex items-center justify-between gap-2">
@@ -1157,8 +1167,8 @@ export default function DevelopersInventoryClient({
                 <input value={devForm.locationEn} onChange={(e) => setDevForm({ ...devForm, locationEn: e.target.value })} className="w-full px-3 py-2 rounded-xl bg-input border border-line text-ink" />
               </label>
               <label className="block space-y-1">
-                <span className={`text-muted font-semibold ${headingFont}`}>{isArabic ? "رابط صورة الغلاف" : "Cover Image URL"}</span>
-                <input value={devForm.coverImage} onChange={(e) => setDevForm({ ...devForm, coverImage: e.target.value })} className="w-full px-3 py-2 rounded-xl bg-input border border-line text-ink" />
+                <span className={`text-muted font-semibold ${headingFont}`}>{isArabic ? "صورة الغلاف" : "Cover image"}</span>
+                <InventoryMedia id={0} kind="developer" onChange={coverImage=>setDevForm(prev=>({...prev,coverImage}))}/>
               </label>
             </div>
             <div className="flex justify-end gap-2 pt-2">
@@ -1213,7 +1223,7 @@ export default function DevelopersInventoryClient({
                 </label>
                 <label className="space-y-1">
                   <span className={`text-muted font-semibold ${headingFont}`}>{isArabic ? "متوسط السعر (ج.م)" : "Avg. Price (EGP)"}</span>
-                  <input type="number" required value={sectorForm.avgPrice} onChange={(e) => setSectorForm({ ...sectorForm, avgPrice: Number(e.target.value) })} className="w-full px-3 py-2 rounded-xl bg-input border border-line text-ink font-sans" />
+                  <input type="number" required min="1" value={sectorForm.avgPrice||""} onChange={(e) => setSectorForm({ ...sectorForm, avgPrice: Number(e.target.value) })} className="w-full px-3 py-2 rounded-xl bg-input border border-line text-ink font-sans" />
                 </label>
                 <label className="space-y-1">
                   <span className={`text-muted font-semibold ${headingFont}`}>{isArabic ? "المساحة (م²)" : "Area (m²)"}</span>
@@ -1403,12 +1413,12 @@ export default function DevelopersInventoryClient({
       {showAddUnits && activeSector && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm"
-          onClick={() => setShowAddUnits(false)}
+          onClick={() => !mediaPending && !busy && setShowAddUnits(false)}
         >
           <form
             onSubmit={handleAddUnitsToOpenSector}
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md rounded-2xl bg-surface border border-line p-6 space-y-4 shadow-2xl"
+            className="w-full max-w-lg max-h-[90dvh] overflow-y-auto rounded-2xl bg-surface border border-line p-6 space-y-4 shadow-2xl"
           >
             <div>
               <span className={`text-[10px] font-bold uppercase text-emerald-700 dark:text-emerald-400 ${headingFont}`}>
@@ -1539,17 +1549,25 @@ export default function DevelopersInventoryClient({
               </div>
             )}
 
+            <fieldset disabled={busy} className="border-t border-line pt-3">
+              <legend className="text-xs font-bold">{isArabic?"صور ومخطط الشقة (اختياري)":"Apartment media (optional)"}</legend>
+              {addUnitsMode==="BULK" && <p className="text-xs text-muted">{isArabic?"ستُضاف نفس الصور والمخطط لكل الشقق الجديدة في هذه المجموعة.":"All new apartments in this batch will share these photos and floor plan."}</p>}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <InventoryMedia id={0} kind="photos" onGallery={setPhotos} onPending={setUploadingPhotos}/>
+                <InventoryMedia id={0} kind="plan" onChange={setPlanUrl} onPending={setUploadingPlan}/>
+              </div>
+            </fieldset>
             <div className="flex justify-end gap-2 pt-2 border-t border-line">
               <button
                 type="button"
-                onClick={() => setShowAddUnits(false)}
+                onClick={() => !mediaPending && !busy && setShowAddUnits(false)}
                 className={`px-4 py-2 rounded-xl bg-chip text-ink text-xs font-bold cursor-pointer ${headingFont}`}
               >
                 {isArabic ? "إلغاء" : "Cancel"}
               </button>
               <button
                 type="submit"
-                disabled={busy}
+                disabled={busy || mediaPending}
                 className={`px-5 py-2 rounded-xl bg-[#D4AF37] hover:bg-[#DEC164] text-[#0B1428] text-xs font-bold cursor-pointer ${headingFont}`}
               >
                 {busy

@@ -31,6 +31,7 @@ export interface BackupSnapshotData {
   recordCounts: Record<string, number>;
   checksum?: string;
   data: {
+    [key:string]:Array<Record<string,unknown>>;
     business_requests: Array<Record<string, unknown>>;
     lead_notes: Array<Record<string, unknown>>;
     activity_logs: Array<Record<string, unknown>>;
@@ -43,6 +44,7 @@ export interface BackupSnapshotData {
   };
 }
 
+const operationalTables=["re_developers","re_sectors","re_units","hr_employees","hr_attendance","hr_leave_requests","hr_payroll_runs","hr_payslips","finance_contracts","finance_installments","finance_transactions","finance_commissions","crm_tasks","crm_campaigns","skylux_settings","meta_chat_sessions","contact_messages"];
 const BACKUP_DIR = path.join(process.cwd(), ".backups");
 
 /**
@@ -63,12 +65,13 @@ export async function executeDatabaseBackup(options: {
   createdByUserId?: string;
   adminName?: string;
 }) {
-  const dir = await ensureBackupDir();
+  const dir = process.env.VERCEL?"":await ensureBackupDir();
   const timestampStr = new Date().toISOString().replace(/[:.]/g, "-");
-  const filename = `crm_backup_${options.backupType.toLowerCase()}_${timestampStr}.json`;
-  const filePath = path.join(dir, filename);
+  const filename = `skylux_backup_${options.backupType.toLowerCase()}_${timestampStr}.json`;
+  const filePath = process.env.VERCEL?"private:"+filename:path.join(dir, filename);
 
   // 1. Fetch data from all core CRM tables
+  const {allLeads,allNotes,allLogs,allNotifications,allOffices,allSettings,allUsers,allAccounts,allVerifications,extended}=await db.transaction(async tx=>{
   const [
     allLeads,
     allNotes,
@@ -80,18 +83,26 @@ export async function executeDatabaseBackup(options: {
     allAccounts,
     allVerifications,
   ] = await Promise.all([
-    db.select().from(businessRequests),
-    db.select().from(leadNotes),
-    db.select().from(activityLogs),
-    db.select().from(notifications),
-    db.select().from(offices),
-    db.select().from(siteSettings),
-    db.select().from(user),
-    db.select().from(account),
-    db.select().from(verification),
+    tx.select().from(businessRequests),
+    tx.select().from(leadNotes),
+    tx.select().from(activityLogs),
+    tx.select().from(notifications),
+    tx.select().from(offices),
+    tx.select().from(siteSettings),
+    tx.select().from(user),
+    tx.select().from(account),
+    tx.select().from(verification),
   ]);
 
+  const extended:Record<string,Record<string,unknown>[]>={};
+  for(const table of operationalTables){
+    const result=await tx.execute(sql`SELECT * FROM ${sql.identifier(table)}`);
+    extended[table]=result.rows;
+  }
+  return {allLeads,allNotes,allLogs,allNotifications,allOffices,allSettings,allUsers,allAccounts,allVerifications,extended};
+  },{isolationLevel:"repeatable read",accessMode:"read only"});
   const recordCounts: Record<string, number> = {
+    ...Object.fromEntries(Object.entries(extended).map(([name,rows])=>[name,rows.length])),
     business_requests: allLeads.length,
     lead_notes: allNotes.length,
     activity_logs: allLogs.length,
@@ -106,22 +117,23 @@ export async function executeDatabaseBackup(options: {
   const tablesIncluded = Object.keys(recordCounts);
 
   const snapshot: BackupSnapshotData = {
-    version: "1.0",
-    app: "startup-bilingual-crm",
+    version: "2.0",
+    app: "skylux-real-estate",
     timestamp: new Date().toISOString(),
     backupType: options.backupType,
     tablesIncluded,
     recordCounts,
     data: {
-      business_requests: allLeads as any,
-      lead_notes: allNotes as any,
-      activity_logs: allLogs as any,
-      notifications: allNotifications as any,
-      offices: allOffices as any,
-      site_settings: allSettings as any,
-      user: allUsers as any,
-      account: allAccounts as any,
-      verification: allVerifications as any,
+      ...extended,
+      business_requests: allLeads,
+      lead_notes: allNotes,
+      activity_logs: allLogs,
+      notifications: allNotifications,
+      offices: allOffices,
+      site_settings: allSettings,
+      user: allUsers,
+      account: allAccounts,
+      verification: allVerifications,
     },
   };
 
@@ -132,7 +144,16 @@ export async function executeDatabaseBackup(options: {
   snapshot.checksum = checksum;
 
   // 2. Write file to disk
-  await fs.writeFile(filePath, JSON.stringify(snapshot, null, 2), "utf8");
+  if(process.env.VERCEL){
+    const {supabaseAdmin}=await import("@/lib/supabase");
+    const storage=supabaseAdmin.storage;
+    const bucket="skylux-private-backups";
+    let {data}=await storage.getBucket(bucket);
+    if(!data){await storage.createBucket(bucket,{public:false});data=(await storage.getBucket(bucket)).data;}
+    if(!data||data.public)throw new Error("Private backup storage unavailable");
+    const {error}=await storage.from(bucket).upload(filename,Buffer.from(JSON.stringify(snapshot,null,2)),{contentType:"application/json",upsert:false});
+    if(error)throw error;
+  }else await fs.writeFile(filePath,JSON.stringify(snapshot,null,2),{encoding:"utf8",mode:0o600});
 
   // 3. Store record in database_backups
   const backupRecord = await createBackupRecord({
@@ -199,6 +220,14 @@ export async function executeDatabaseRestore(options: {
   adminName?: string;
 }) {
   const { snapshotData, backupId, restoredByUserId, adminName } = options;
+  const {checksum,...body}=snapshotData;
+  if(!checksum||checksum!==crypto.createHash("sha256").update(JSON.stringify(body,null,2)).digest("hex"))throw new Error("Snapshot checksum mismatch");
+  for(const [key,rows] of Object.entries(snapshotData.data)){
+    if(!Array.isArray(rows)||snapshotData.recordCounts[key]!==rows.length)throw new Error("Invalid snapshot counts");
+    for(const row of rows)for(const [field,value] of Object.entries(row)){
+      if(field.endsWith("At")&&typeof value==="string"&&/^\d{4}-\d{2}-\d{2}T/.test(value))row[field]=new Date(value);
+    }
+  }
 
   if (!snapshotData.data || !snapshotData.recordCounts) {
     throw new Error("Invalid backup snapshot format: missing table data.");
@@ -219,7 +248,7 @@ export async function executeDatabaseRestore(options: {
     console.log("[executeDatabaseRestore] Clearing existing operational tables...");
     await tx.delete(leadNotes);
     await tx.delete(notifications);
-    await tx.delete(activityLogs);
+    // Preserve audit history including actions after this snapshot.
     await tx.delete(businessRequests);
     await tx.delete(offices);
     await tx.delete(siteSettings);
@@ -227,13 +256,13 @@ export async function executeDatabaseRestore(options: {
     // If snapshot contains offices
     if (snapshotData.data.offices && snapshotData.data.offices.length > 0) {
       console.log(`[executeDatabaseRestore] Restoring ${snapshotData.data.offices.length} offices...`);
-      await tx.insert(offices).values(snapshotData.data.offices as any);
+      await tx.insert(offices).values(snapshotData.data.offices as (typeof offices.$inferInsert)[]);
     }
 
     // If snapshot contains site settings
     if (snapshotData.data.site_settings && snapshotData.data.site_settings.length > 0) {
       console.log(`[executeDatabaseRestore] Restoring ${snapshotData.data.site_settings.length} site settings...`);
-      await tx.insert(siteSettings).values(snapshotData.data.site_settings as any);
+      await tx.insert(siteSettings).values(snapshotData.data.site_settings as (typeof siteSettings.$inferInsert)[]);
     }
 
     // If snapshot contains business requests (leads)
@@ -243,7 +272,7 @@ export async function executeDatabaseRestore(options: {
       const chunkSize = 100;
       for (let i = 0; i < snapshotData.data.business_requests.length; i += chunkSize) {
         const chunk = snapshotData.data.business_requests.slice(i, i + chunkSize);
-        await tx.insert(businessRequests).values(chunk as any);
+        await tx.insert(businessRequests).values(chunk as (typeof businessRequests.$inferInsert)[]);
       }
     }
 
@@ -253,7 +282,7 @@ export async function executeDatabaseRestore(options: {
       const chunkSize = 100;
       for (let i = 0; i < snapshotData.data.lead_notes.length; i += chunkSize) {
         const chunk = snapshotData.data.lead_notes.slice(i, i + chunkSize);
-        await tx.insert(leadNotes).values(chunk as any);
+        await tx.insert(leadNotes).values(chunk as (typeof leadNotes.$inferInsert)[]);
       }
     }
 
@@ -263,7 +292,7 @@ export async function executeDatabaseRestore(options: {
       const chunkSize = 100;
       for (let i = 0; i < snapshotData.data.notifications.length; i += chunkSize) {
         const chunk = snapshotData.data.notifications.slice(i, i + chunkSize);
-        await tx.insert(notifications).values(chunk as any);
+        await tx.insert(notifications).values(chunk as (typeof notifications.$inferInsert)[]);
       }
     }
 
@@ -273,7 +302,7 @@ export async function executeDatabaseRestore(options: {
       const chunkSize = 100;
       for (let i = 0; i < snapshotData.data.activity_logs.length; i += chunkSize) {
         const chunk = snapshotData.data.activity_logs.slice(i, i + chunkSize);
-        await tx.insert(activityLogs).values(chunk as any);
+        await tx.insert(activityLogs).values(chunk as (typeof activityLogs.$inferInsert)[]).onConflictDoNothing();
       }
     }
 
@@ -324,4 +353,12 @@ export async function executeDatabaseRestore(options: {
     safetyRollbackId: safetyBackup.backup.id,
     restoredCounts: snapshotData.recordCounts,
   };
+}
+
+export async function readBackupFile(pathname:string){
+ if(!pathname.startsWith("private:"))return fs.readFile(pathname,"utf8");
+ const {supabaseAdmin}=await import("@/lib/supabase");
+ const {data,error}=await supabaseAdmin.storage.from("skylux-private-backups").download(pathname.slice(8));
+ if(error||!data)throw new Error("Backup unavailable");
+ return data.text();
 }

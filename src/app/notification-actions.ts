@@ -166,12 +166,11 @@ export async function getLeadLiveUpdatesAction(leadId: number): Promise<{
     }
 
     // Role check: Regular admins can only access their assigned leads if view_all is not held
-    const isSuper = admin.user.role === "SUPER_ADMIN" || admin.user.role === "DEV_ADMIN";
-    const hasViewAll = admin.user.permissions?.includes("leads.view_all" as any);
-    if (!isSuper && !hasViewAll && lead.assignedTo !== admin.user.id) {
-      return { success: false, error: "Access denied" };
-    }
-
+    const {getScopedTeamUserIds,normalizeSkyLuxRole}=await import("@/lib/rbac");
+    const scope=await getScopedTeamUserIds(admin.user);
+    const role=normalizeSkyLuxRole(admin.user.role);
+    const isSuper=role==="ADMIN"||role==="MANAGER";
+    if(admin.isDeactivated||lead.isArchived||role==="HR"||role==="FINANCE"||(scope&&!scope.includes(lead.assignedTo||""))) return {success:false,error:"Access denied"};
     let notes = await getNotesByLeadId(leadId);
     if (!isSuper && lead.allowPreviousProgress === false && lead.assignedAt) {
       const assignedTime = new Date(lead.assignedAt).getTime();

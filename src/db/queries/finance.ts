@@ -1,12 +1,12 @@
 import { db } from "@/db";
 import {
-  financeContracts,
+  financeContracts,reUnits,reDevelopers,
   financeInstallments,
   financeCommissions,
   financeTransactions,
   hrEmployees,
 } from "@/db/schema";
-import { desc } from "drizzle-orm";
+import { and, eq, ne, desc } from "drizzle-orm";
 
 export type FinanceContract = typeof financeContracts.$inferSelect & {
   brokerName: string;
@@ -43,6 +43,7 @@ export interface ExpenseSlice {
 }
 
 export interface FinanceDashboardData {
+  availableUnits:{code:string;price:string;project:string|null;type:string|null;rate:string|null}[];
   summary: {
     grossSalesVolume: number;
     totalCollectedRevenue: number;
@@ -63,16 +64,20 @@ export interface FinanceDashboardData {
 }
 
 export async function getFinanceDashboardData(): Promise<FinanceDashboardData> {
-  const [rawContracts, rawInstallments, rawCommissions, transactions, employees] =
+  const [rawContracts, allInstallments, allCommissions, transactions, employees] =
     await Promise.all([
-      db.select().from(financeContracts).orderBy(desc(financeContracts.createdAt)),
+      db.select().from(financeContracts).where(and(ne(financeContracts.status, "CANCELLED"), ne(financeContracts.dealStage, "CANCELLED"))).orderBy(desc(financeContracts.createdAt)),
       db.select().from(financeInstallments).orderBy(financeInstallments.dueDate, financeInstallments.installmentNo),
       db.select().from(financeCommissions).orderBy(desc(financeCommissions.createdAt)),
       db.select().from(financeTransactions).orderBy(desc(financeTransactions.transactionDate), desc(financeTransactions.id)),
       db.select().from(hrEmployees),
     ]);
 
+  const availableUnits=await db.select({code:reUnits.unitCode,price:reUnits.price,project:reUnits.areaName,type:reUnits.unitType,rate:reDevelopers.commissionRate}).from(reUnits).leftJoin(reDevelopers,eq(reUnits.developerId,reDevelopers.id)).where(eq(reUnits.status,"AVAILABLE"));
   const empMap = new Map(employees.map((e) => [e.id, e]));
+  const activeIds = new Set(rawContracts.map(c => c.id));
+  const rawInstallments = allInstallments.filter(i => activeIds.has(i.contractId));
+  const rawCommissions = allCommissions.filter(c => activeIds.has(c.contractId));
   const contractMap = new Map(rawContracts.map((c) => [c.id, c]));
 
   const installmentsByContract = new Map<number, (typeof financeInstallments.$inferSelect)[]>();
@@ -92,6 +97,7 @@ export async function getFinanceDashboardData(): Promise<FinanceDashboardData> {
     const c = contractMap.get(inst.contractId);
     return {
       ...inst,
+    status:inst.status!=="PAID"&&inst.dueDate<new Intl.DateTimeFormat("en-CA",{timeZone:"Africa/Cairo"}).format(new Date())?"OVERDUE":inst.status,
       contractNo: c?.contractNo || "—",
       clientName: c?.clientName || "—",
       projectName: c?.projectName || "—",
@@ -118,7 +124,7 @@ export async function getFinanceDashboardData(): Promise<FinanceDashboardData> {
     .reduce((sum, c) => sum + parseFloat(c.unitPrice || "0"), 0);
 
   const totalCollectedRevenue = transactions
-    .filter((t) => t.type === "INCOME")
+    .filter((t) => t.type === "INCOME" && !["DOWN_PAYMENT","INSTALLMENT","INSTALLMENT_PAYMENT","INSTALLMENT_COLLECTION"].includes(t.category) && t.status==="CLEARED")
     .reduce((sum, t) => sum + parseFloat(t.amount || "0"), 0);
 
   const totalExpenses = transactions
@@ -146,6 +152,7 @@ export async function getFinanceDashboardData(): Promise<FinanceDashboardData> {
   for (const t of transactions) {
     const m = (t.transactionDate || "").slice(0, 7) || "2026-11";
     const bucket = monthMap.get(m) || { income: 0, expense: 0 };
+    if(t.status!=="CLEARED" || ["DOWN_PAYMENT","INSTALLMENT","INSTALLMENT_PAYMENT","INSTALLMENT_COLLECTION"].includes(t.category))continue;
     if (t.type === "INCOME") bucket.income += parseFloat(t.amount || "0");
     else bucket.expense += parseFloat(t.amount || "0");
     monthMap.set(m, bucket);
@@ -181,7 +188,7 @@ export async function getFinanceDashboardData(): Promise<FinanceDashboardData> {
       accruedCommissions,
       pdcInHandTotal,
     },
-    contracts,
+    availableUnits,contracts,
     installments,
     commissions,
     transactions,

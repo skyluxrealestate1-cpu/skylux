@@ -1,3 +1,4 @@
+import {getScopedTeamUserIds} from "@/lib/rbac";
 import React from "react";
 import { getDashboardStats } from "@/db/queries/business-requests";
 import { getRecentActivityLogs } from "@/db/queries/activity";
@@ -14,11 +15,13 @@ export default async function AdminDashboardPage() {
     redirect("/admin/login");
   }
 
-  const isSuperAdmin = session.user.role === "SUPER_ADMIN" || session.user.role === "DEV_ADMIN";
+  if(session.user.role==="HR")redirect("/admin/hr-payroll");
+  if(session.user.role==="FINANCE")redirect("/admin/finance-installments");
+  const isSuperAdmin = ["ADMIN","SUPER_ADMIN","DEV_ADMIN"].includes(session.user.role);
   const scopedAdminId = isSuperAdmin ? undefined : session.user.id;
 
   const [stats, rawLogs, personalSummary] = await Promise.all([
-    getDashboardStats(scopedAdminId),
+    getDashboardStats(undefined,await getScopedTeamUserIds(session.user)),
     getRecentActivityLogs(6, scopedAdminId),
     !isSuperAdmin
       ? getSalesAgentPersonalSummary(session.user.id, session.user.email)

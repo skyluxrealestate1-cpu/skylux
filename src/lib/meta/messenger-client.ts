@@ -17,13 +17,13 @@ export interface MessengerUserProfile {
   username?: string;
 }
 
-const META_GRAPH_VERSION = "v22.0";
+const META_GRAPH_VERSION = process.env.META_GRAPH_VERSION || "v22.0";
 
 /**
  * Gets the configured Meta Page Access Token
  */
 export function getMetaPageAccessToken(): string {
-  const token = process.env.META_PAGE_ACCESS_TOKEN || process.env.WHATSAPP_ACCESS_TOKEN;
+  const token = process.env.META_PAGE_ACCESS_TOKEN || process.env.FACEBOOK_PAGE_ACCESS_TOKEN || process.env.WHATSAPP_ACCESS_TOKEN;
   if (!token) {
     console.warn("[Meta Messenger] Neither META_PAGE_ACCESS_TOKEN nor WHATSAPP_ACCESS_TOKEN is configured.");
     return "";

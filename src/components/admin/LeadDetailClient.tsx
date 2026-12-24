@@ -1,5 +1,6 @@
 "use client";
 
+import { getDefaultCairoDateTimeInput } from "@/lib/cairo-time";
 import SkySelect from "@/components/admin/SkySelect";
 import React, { useState } from "react";
 import Link from "next/link";
@@ -108,11 +109,10 @@ export default function LeadDetailClient({
   const [callDuration, setCallDuration] = useState("6");
   const [textSummary, setTextSummary] = useState("");
   const [scheduleIso, setScheduleIso] = useState(() => {
-    const d = new Date(Date.now() + 24 * 3600000);
-    return d.toISOString().slice(0, 16);
+    return getDefaultCairoDateTimeInput(1440);
   });
   const [selectedUnitId, setSelectedUnitId] = useState<number>(
-    availableUnits[0]?.id || 0
+    0
   );
 
   const stageDef = getSkyLuxStageDef(lead.status);
@@ -121,21 +121,22 @@ export default function LeadDetailClient({
   const [targetStage, setTargetStage] = useState<SkyLuxStage>(
     nextStageDef?.code || stageDef.code
   );
-  const [gateArea, setGateArea] = useState(lead.area || "Madinaty");
-  const [gateUnitType, setGateUnitType] = useState(lead.unitType || "Apartment, 3 bedrooms");
-  const [gateBudget, setGateBudget] = useState(lead.budgetLabel || "EGP 6–8M");
+  const [overrideReason,setOverrideReason]=useState("");
+  const [gateArea, setGateArea] = useState(lead.area || "");
+  const [gateUnitType, setGateUnitType] = useState(lead.unitType || "");
+  const [gateBudget, setGateBudget] = useState(lead.budgetLabel || "");
   const [gateVisitFeedback, setGateVisitFeedback] = useState(lead.siteVisitFeedback || "");
   const [gateEoiAmount, setGateEoiAmount] = useState(
-    lead.eoiAmount ? String(lead.eoiAmount) : "100000"
+    lead.eoiAmount ? String(lead.eoiAmount) : ""
   );
-  const [gateReservationAmount, setGateReservationAmount] = useState("500000");
-  const [gateFinalPrice, setGateFinalPrice] = useState("7200000");
+  const [gateReservationAmount, setGateReservationAmount] = useState("");
+  const [gateFinalPrice, setGateFinalPrice] = useState("");
   const [gateContractDate, setGateContractDate] = useState(
-    new Date().toISOString().slice(0, 10)
+    getDefaultCairoDateTimeInput(0).slice(0, 10)
   );
-  const [gateCommission, setGateCommission] = useState("180000");
-  const [gateAgentShare, setGateAgentShare] = useState("40");
-  const [lostReason, setLostReason] = useState(lostReasons[0]?.labelEn || "");
+  const [gateCommission, setGateCommission] = useState("");
+  const [gateAgentShare, setGateAgentShare] = useState("");
+  const [lostReason, setLostReason] = useState("");
   const [reassignAgentId, setReassignAgentId] = useState(lead.assignedTo || "");
 
   const assignedAgent =
@@ -144,17 +145,17 @@ export default function LeadDetailClient({
 
 
   const matchingUnitsFirst = [...availableUnits].sort((a, b) => {
-    const aMatch =
-      a.areaName.toLowerCase() === (lead.area || "").toLowerCase() ? 0 : 1;
-    const bMatch =
-      b.areaName.toLowerCase() === (lead.area || "").toLowerCase() ? 0 : 1;
-    return aMatch - bMatch;
+    const score=(u:typeof a)=>{
+      const priceOk=(!lead.budgetMin||u.priceNum>=Number(lead.budgetMin))&&(!lead.budgetMax||u.priceNum<=Number(lead.budgetMax));
+      return Number(u.areaName.toLowerCase()===(lead.area||"").toLowerCase())*4+Number(priceOk)*3+Number(lead.bedrooms===u.bedrooms)*2+Number(!!lead.unitType&&u.displayTitle.toLowerCase().includes(lead.unitType.toLowerCase()));
+    };
+    return score(b)-score(a);
   });
 
   const fillTemplate = (tpl: string) =>
     tpl
       .replace(/\{\{name\}\}/g, lead.name)
-      .replace(/\{\{area\}\}/g, lead.area || "Madinaty")
+      .replace(/\{\{area\}\}/g, lead.area || (isAr ? "غير محدد" : "Unspecified"))
       .replace(/\{\{agent\}\}/g, currentAgentName.split(" (")[0]);
 
   const openModal = (m: ActiveModal) => {
@@ -243,19 +244,19 @@ export default function LeadDetailClient({
     setBusy(true);
     const res = await moveLeadStageAction({
       leadId: lead.id,
-      targetStage: stageToSet,
+      targetStage: stageToSet, overrideReason:overrideReason.trim()||undefined,
       area: gateArea,
       unitType: gateUnitType,
       budgetLabel: gateBudget,
       siteVisitAtIso: stageToSet === "SITE_VISIT_BOOKED" ? scheduleIso : undefined,
       siteVisitFeedback: gateVisitFeedback || undefined,
       unitId: selectedUnitId || undefined,
-      eoiAmount: Number(gateEoiAmount || 100000),
-      reservationAmount: Number(gateReservationAmount || 500000),
+      eoiAmount: gateEoiAmount ? Number(gateEoiAmount) : undefined,
+      reservationAmount: gateReservationAmount ? Number(gateReservationAmount) : undefined,
       contractDate: gateContractDate,
-      finalPrice: Number(gateFinalPrice || 7200000),
-      commissionAmount: Number(gateCommission || 180000),
-      agentSharePercent: Number(gateAgentShare || 40),
+      finalPrice: gateFinalPrice ? Number(gateFinalPrice) : undefined,
+      commissionAmount: gateCommission ? Number(gateCommission) : undefined,
+      agentSharePercent: gateAgentShare ? Number(gateAgentShare) : undefined,
       lostReason: stageToSet === "LOST" ? lostReason : undefined,
     });
     setBusy(false);
@@ -333,9 +334,9 @@ export default function LeadDetailClient({
           </div>
 
           <p className="text-sm sm:text-base font-medium text-ink">
-            {lead.area || lead.industry || "Madinaty"} ·{" "}
-            {lead.unitType || lead.spaceRequirement || "Apartment, 3 bedrooms"}
-            {lead.budgetLabel ? ` · Budget ${lead.budgetLabel}` : " · Budget EGP 6–8M"}
+            {lead.area || lead.industry || (isAr ? "غير محدد" : "Unspecified")} ·{" "}
+            {lead.unitType || lead.spaceRequirement || (isAr ? "غير محدد" : "Unspecified")}
+            {lead.budgetLabel ? ` · Budget ${lead.budgetLabel}` : (isAr ? " · الميزانية غير محددة" : " · Budget unspecified")}
           </p>
 
           <div className="flex flex-wrap items-center gap-2 text-xs text-muted">
@@ -486,12 +487,12 @@ export default function LeadDetailClient({
           <div className="space-y-2.5">
             {notes.map((n) => {
               const dt = new Date(n.createdAt);
-              const dateStr = dt.toLocaleDateString("en-GB", {
+              const dateStr = dt.toLocaleDateString("en-GB", { timeZone: "Africa/Cairo",
                 weekday: "short",
                 day: "numeric",
                 month: "short",
               });
-              const timeStr = dt.toLocaleTimeString("en-GB", {
+              const timeStr = dt.toLocaleTimeString("en-GB", { timeZone: "Africa/Cairo",
                 hour: "2-digit",
                 minute: "2-digit",
               });
@@ -509,12 +510,12 @@ export default function LeadDetailClient({
             {/* Initial arrival entry */}
             <div className="text-xs sm:text-sm leading-relaxed">
               <span className="font-bold text-[#7E6418] dark:text-[#D4AF37]">
-                {new Date(lead.createdAt).toLocaleDateString("en-GB", {
+                {new Date(lead.createdAt).toLocaleDateString("en-GB", { timeZone: "Africa/Cairo",
                   weekday: "short",
                   day: "numeric",
                   month: "short",
                 })}{" "}
-                {new Date(lead.createdAt).toLocaleTimeString("en-GB", {
+                {new Date(lead.createdAt).toLocaleTimeString("en-GB", { timeZone: "Africa/Cairo",
                   hour: "2-digit",
                   minute: "2-digit",
                 })}
@@ -690,7 +691,7 @@ export default function LeadDetailClient({
                     onChange={(e) => setTextSummary(e.target.value)}
                     placeholder={
                       modal === "BOOK_VISIT"
-                        ? `${lead.area || "Madinaty"} model unit tour`
+                        ? `${lead.area || (isAr ? "غير محدد" : "Unspecified")} model unit tour`
                         : "Send 2 more matching units"
                     }
                     className="field-input !py-2.5"
@@ -801,7 +802,7 @@ export default function LeadDetailClient({
                     {isAr
                       ? `المطلوب: ${getSkyLuxStageDef(targetStage).neededToMoveOnAr}`
                       : `Stage requirement: ${getSkyLuxStageDef(targetStage).neededToMoveOnEn}`}
-                  </p>
+                  </p>{canAssign&&<input className="field-input" value={overrideReason} onChange={e=>setOverrideReason(e.target.value)} placeholder={isAr?"سبب تجاوز المرحلة للمدير":"Manager reason for skipping stages"}/>}
                 </div>
 
                 {(targetStage === "CONTACTED" || targetStage === "QUALIFIED") && (
@@ -858,9 +859,14 @@ export default function LeadDetailClient({
                     </label>
                     <SkySelect
                       value={selectedUnitId}
-                      onChange={(e) => setSelectedUnitId(Number(e.target.value))}
+                      onChange={(e) => {
+                        const id = Number(e.target.value);
+                        setSelectedUnitId(id);
+                        setGateFinalPrice(String(availableUnits.find(u => u.id === id)?.priceNum ?? ""));
+                      }}
                       className="field-input !py-2"
                     >
+                      <option value={0}>{isAr ? "اختر الوحدة" : "Select unit"}</option>
                       {matchingUnitsFirst.map((u) => (
                         <option key={u.id} value={u.id}>
                           {u.displayTitle} ({u.areaName}) — {formatEgpShort(u.priceNum)}

@@ -6,11 +6,9 @@ export const dynamic = "force-dynamic";
 export async function GET(req: NextRequest) {
   try {
     const authHeader = req.headers.get("authorization");
-    const isVercelCron = req.headers.get("x-vercel-cron");
     const cronSecret = process.env.CRON_SECRET;
 
-    // Verify secret if configured, or allow Vercel internal cron header
-    if (cronSecret && authHeader !== `Bearer ${cronSecret}` && !isVercelCron) {
+    if (!cronSecret || authHeader !== `Bearer ${cronSecret}`) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 

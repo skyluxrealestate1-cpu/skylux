@@ -1,3 +1,6 @@
+import {normalizeToSkyLuxStage} from "@/lib/skylux-stages";
+import {LEAD_STATUSES} from "@/types";
+import {canonicalPhoneKey} from "@/lib/phone-validation";
 // ============================================================
 // DB Queries — Business Requests (Leads)
 // ============================================================
@@ -114,27 +117,70 @@ export async function getBusinessRequestByRequestId(requestId: string) {
  * List business requests with server-side pagination, search, and filtering
  */
 export async function listBusinessRequests(
-  filters: LeadFilters = {}
+  filters: LeadFilters & {scope?:string[]|null} = {}
 ): Promise<PaginatedResult<BusinessRequest>> {
   const page = Math.max(1, filters.page || 1);
   const pageSize = Math.min(100, Math.max(1, filters.pageSize || 10));
   const offset = (page - 1) * pageSize;
 
   const conditions = [];
+  conditions.push(eq(businessRequests.isArchived, false));
 
-  // Search by keyword across name, phone, email, company, requestId
+  // Search by keyword across name, Arabic name, transliterated Arabic/English names, area, phone, email, requestId
   if (filters.search && filters.search.trim()) {
-    const term = `%${filters.search.trim()}%`;
-    conditions.push(
-      or(
-        ilike(businessRequests.requestId, term),
-        ilike(businessRequests.name, term),
-        ilike(businessRequests.companyName, term),
-        ilike(businessRequests.phone, term),
-        ilike(businessRequests.secondaryPhone, term),
-        ilike(businessRequests.email, term)
-      )
-    );
+    const rawTerm = filters.search.trim();
+    const TRANSLIT_MAP: Array<[string, string]> = [
+      ["كريم", "karim"],
+      ["أحمد", "ahmed"],
+      ["احمد", "ahmed"],
+      ["منى", "mona"],
+      ["مني", "mona"],
+      ["طارق", "tarek"],
+      ["نور", "nour"],
+      ["يوسف", "youssef"],
+      ["سلمى", "salma"],
+      ["سلمي", "salma"],
+      ["شريف", "sherif"],
+      ["هشام", "hisham"],
+      ["دينا", "dina"],
+      ["سارة", "sara"],
+      ["ساره", "sara"],
+      ["عمر", "omar"],
+      ["هاني", "hany"],
+      ["فتحي", "fathy"],
+      ["سمير", "samir"],
+      ["عادل", "adel"],
+      ["جمال", "gamal"],
+      ["حسن", "hassan"],
+      ["منصور", "mansour"],
+      ["النجار", "naggar"],
+      ["القاضي", "kady"],
+      ["شوقي", "shawky"],
+      ["مدينتي", "madinaty"],
+      ["المستقبل", "future city"],
+      ["وصال", "wesal"],
+      ["القاهرة الجديدة", "new cairo"],
+    ];
+    const terms = new Set<string>([rawTerm]);
+    const lower = rawTerm.toLowerCase();
+    for (const [ar, en] of TRANSLIT_MAP) {
+      if (lower.includes(ar)) terms.add(en);
+      if (lower.includes(en)) terms.add(ar);
+    }
+    const searchClauses = Array.from(terms).flatMap((t) => {
+      const p = `%${t}%`;
+      return [
+        ilike(businessRequests.requestId, p),
+        ilike(businessRequests.name, p),
+        ilike(businessRequests.nameAr, p),
+        ilike(businessRequests.area, p),
+        ilike(businessRequests.companyName, p),
+        ilike(businessRequests.phone, p),
+        ilike(businessRequests.secondaryPhone, p),
+        ilike(businessRequests.email, p),
+      ];
+    });
+    conditions.push(or(...searchClauses));
   }
 
   // Filter by source
@@ -146,7 +192,7 @@ export async function listBusinessRequests(
 
   // Filter by status
   if (filters.status) {
-    conditions.push(eq(businessRequests.status, filters.status));
+    conditions.push(inArray(businessRequests.status,LEAD_STATUSES.filter(s=>normalizeToSkyLuxStage(s)===normalizeToSkyLuxStage(filters.status))));
   }
 
   // Filter by priority
@@ -155,6 +201,7 @@ export async function listBusinessRequests(
   }
 
   // Filter by assigned admin
+  if(filters.scope)conditions.push(inArray(businessRequests.assignedTo,filters.scope));
   if (filters.assignedTo) {
     if (filters.assignedTo === "UNASSIGNED") {
       conditions.push(isNull(businessRequests.assignedTo));
@@ -170,7 +217,9 @@ export async function listBusinessRequests(
     } else if (filters.followUp === "TODAY") {
       conditions.push(sql`DATE(timezone('Africa/Cairo', ${businessRequests.followUpAt})) = DATE(timezone('Africa/Cairo', now()))`);
     } else if (filters.followUp === "OVERDUE") {
-      conditions.push(sql`DATE(timezone('Africa/Cairo', ${businessRequests.followUpAt})) < DATE(timezone('Africa/Cairo', now())) AND ${businessRequests.followUpAt} IS NOT NULL`);
+      conditions.push(
+        sql`DATE(timezone('Africa/Cairo', ${businessRequests.followUpAt})) < DATE(timezone('Africa/Cairo', now())) AND ${businessRequests.followUpAt} IS NOT NULL AND ${businessRequests.status} NOT IN ('COMMISSION_COLLECTED', 'COMPLETED', 'LOST', 'CANCELLED')`
+      );
     } else if (filters.followUp === "UPCOMING") {
       conditions.push(sql`DATE(timezone('Africa/Cairo', ${businessRequests.followUpAt})) > DATE(timezone('Africa/Cairo', now()))`);
     }
@@ -290,12 +339,9 @@ export async function updateBusinessRequestFollowUp(id: number, followUpAt: Date
 /**
  * Delete business request
  */
-export async function deleteBusinessRequest(id: number) {
-  // First delete associated notes and logs if any
-  await db.delete(leadNotes).where(eq(leadNotes.leadId, id));
-  await db.delete(activityLogs).where(eq(activityLogs.leadId, id));
-  const [deleted] = await db
-    .delete(businessRequests)
+export async function deleteBusinessRequest(id: number, actorId: string) {
+  const [deleted] = await db.update(businessRequests)
+    .set({ isArchived: true, archivedAt: new Date(), archivedBy: actorId })
     .where(eq(businessRequests.id, id))
     .returning();
   return deleted || null;
@@ -304,17 +350,19 @@ export async function deleteBusinessRequest(id: number) {
 /**
  * Get overview stats for the CRM dashboard (supports scoping to a specific assigned admin)
  */
-export async function getDashboardStats(assignedTo?: string) {
-  const baseWhere = assignedTo ? eq(businessRequests.assignedTo, assignedTo) : undefined;
+export async function getDashboardStats(assignedTo?: string, scope?:string[]|null) {
+  const baseWhere = and(eq(businessRequests.isArchived, false),scope?inArray(businessRequests.assignedTo,scope):undefined, assignedTo ? eq(businessRequests.assignedTo, assignedTo) : undefined);
 
   const groups = await db
     .select({ status: businessRequests.status, total: count() })
     .from(businessRequests)
     .where(baseWhere)
     .groupBy(businessRequests.status);
-  const stageCounts: Record<string, number> = Object.fromEntries(
-    groups.map(({ status, total }) => [status, total])
-  );
+  const stageCounts:Record<string,number>={};
+  for(const {status,total} of groups){
+    const key=normalizeToSkyLuxStage(status);
+    stageCounts[key]=(stageCounts[key]||0)+total;
+  }
   const sumStages = (...keys: string[]) =>
     keys.reduce((sum, key) => sum + (stageCounts[key] ?? 0), 0);
 
@@ -551,105 +599,23 @@ export interface DuplicateLeadInfo {
  * Strips non-digits, leading international +20/0020, and leading 0 for 11-digit Egyptian numbers.
  */
 export function normalizePhoneForMatch(phone?: string | null): string {
-  if (!phone) return "";
-  let digits = phone.replace(/\D/g, "");
-  if (digits.startsWith("0020")) digits = digits.slice(4);
-  else if (digits.startsWith("20") && digits.length >= 12) digits = digits.slice(2);
-  else if (digits.startsWith("0") && digits.length === 11) digits = digits.slice(1);
-  return digits;
+  return canonicalPhoneKey(phone);
 }
-
-/**
- * Checks if two phone numbers match under Egyptian or international formatting.
- */
-export function arePhonesMatching(phoneA?: string | null, phoneB?: string | null): boolean {
-  if (!phoneA || !phoneB) return false;
-  const aRaw = phoneA.trim();
-  const bRaw = phoneB.trim();
-  if (aRaw === bRaw) return true;
-  const normA = normalizePhoneForMatch(aRaw);
-  const normB = normalizePhoneForMatch(bRaw);
-  if (!normA || !normB) return false;
-  if (normA === normB) return true;
-  // If at least 9 significant digits match from the end
-  if (normA.length >= 9 && normB.length >= 9 && normA.slice(-9) === normB.slice(-9)) {
-    return true;
-  }
-  return false;
+export function arePhonesMatching(a?:string|null,b?:string|null){
+ const key=canonicalPhoneKey(a);
+ return !!key && key===canonicalPhoneKey(b);
 }
 
 /**
  * Get all duplicate leads for a single lead by phone or secondary phone
  */
-export async function getDuplicateLeadsForSingleLead(
-  leadId: number,
-  phone: string,
-  secondaryPhone?: string | null
-): Promise<DuplicateLeadInfo[]> {
-  const normPrimary = normalizePhoneForMatch(phone);
-  const normSec = normalizePhoneForMatch(secondaryPhone);
-
-  const raw = await db
-    .select({
-      id: businessRequests.id,
-      requestId: businessRequests.requestId,
-      name: businessRequests.name,
-      phone: businessRequests.phone,
-      secondaryPhone: businessRequests.secondaryPhone,
-      companyName: businessRequests.companyName,
-      status: businessRequests.status,
-      priority: businessRequests.priority,
-      assignedTo: businessRequests.assignedTo,
-      assignedAdminName: user.name,
-      createdAt: businessRequests.createdAt,
-    })
-    .from(businessRequests)
-    .leftJoin(user, eq(businessRequests.assignedTo, user.id))
-    .where(
-      and(
-        ne(businessRequests.id, leadId),
-        or(
-          eq(businessRequests.phone, phone),
-          secondaryPhone ? eq(businessRequests.phone, secondaryPhone) : undefined,
-          eq(businessRequests.secondaryPhone, phone),
-          secondaryPhone ? eq(businessRequests.secondaryPhone, secondaryPhone) : undefined,
-          normPrimary && normPrimary.length >= 8
-            ? sql`RIGHT(REGEXP_REPLACE(${businessRequests.phone}, '\D', '', 'g'), 9) = RIGHT(${normPrimary}, 9)`
-            : undefined,
-          normPrimary && normPrimary.length >= 8
-            ? sql`RIGHT(REGEXP_REPLACE(COALESCE(${businessRequests.secondaryPhone}, ''), '\D', '', 'g'), 9) = RIGHT(${normPrimary}, 9)`
-            : undefined,
-          normSec && normSec.length >= 8
-            ? sql`RIGHT(REGEXP_REPLACE(${businessRequests.phone}, '\D', '', 'g'), 9) = RIGHT(${normSec}, 9)`
-            : undefined,
-          normSec && normSec.length >= 8
-            ? sql`RIGHT(REGEXP_REPLACE(COALESCE(${businessRequests.secondaryPhone}, ''), '\D', '', 'g'), 9) = RIGHT(${normSec}, 9)`
-            : undefined
-        )
-      )
-    )
-    .orderBy(desc(businessRequests.createdAt));
-
-  return raw.map((r) => ({
-    id: r.id,
-    requestId: r.requestId,
-    name: r.name,
-    phone: r.phone,
-    secondaryPhone: r.secondaryPhone || null,
-    companyName: r.companyName,
-    status: r.status,
-    priority: r.priority,
-    assignedTo: r.assignedTo || null,
-    assignedAdminName: r.assignedAdminName || null,
-    createdAt: r.createdAt.toISOString(),
-  }));
+export async function getDuplicateLeadsForSingleLead(leadId:number,phone:string,secondaryPhone?:string|null,scope?:string[]|null):Promise<DuplicateLeadInfo[]>{
+  const matches=await getDuplicateLeadsMapForLeads([{id:leadId,phone,secondaryPhone}],scope);
+  return matches[leadId]||[];
 }
 
-/**
- * Batch-fetch duplicate leads for a list of leads (e.g. current table page)
- */
 export async function getDuplicateLeadsMapForLeads(
-  leads: { id: number; phone: string; secondaryPhone?: string | null }[]
+  leads: { id: number; phone: string; secondaryPhone?: string | null }[], scope?:string[]|null
 ): Promise<Record<number, DuplicateLeadInfo[]>> {
   const result: Record<number, DuplicateLeadInfo[]> = {};
   if (!leads || leads.length === 0) return result;
@@ -675,6 +641,7 @@ export async function getDuplicateLeadsMapForLeads(
     })
     .from(businessRequests)
     .leftJoin(user, eq(businessRequests.assignedTo, user.id))
+    .where(scope?inArray(businessRequests.assignedTo,scope):undefined)
     .orderBy(desc(businessRequests.createdAt));
 
   const candidates: DuplicateLeadInfo[] = candidatesRaw.map((r) => ({

@@ -31,11 +31,7 @@ export default function StatusFunnelChart({ data }: StatusFunnelChartProps) {
   };
 
   // Expected operational stage order
-  const order = ["NEW", "CONTACTED", "IN_PROGRESS", "COMPLETED", "ON_HOLD", "CANCELLED"];
-  const sortedData = [...data].sort(
-    (a, b) => order.indexOf(a.key) - order.indexOf(b.key)
-  );
-
+  const sortedData = data;
   const maxCount = Math.max(...data.map((d) => d.count), 1);
 
   return (

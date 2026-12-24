@@ -1,3 +1,4 @@
+import Link from "next/link";
 import React from "react";
 import { getAdminSession } from "@/lib/auth/permissions";
 import { listNotificationAudit } from "@/db/queries/notifications";
@@ -16,7 +17,7 @@ export default async function NotificationAuditPage() {
   const session = await getAdminSession();
   if (!session) redirect("/admin/login");
 
-  const isSuper = session.user.role === "SUPER_ADMIN" || session.user.role === "DEV_ADMIN";
+  const isSuper = session.user.role === "ADMIN" || session.user.role === "SUPER_ADMIN" || session.user.role === "DEV_ADMIN";
 
   if (!isSuper) {
     return (
@@ -32,12 +33,12 @@ export default async function NotificationAuditPage() {
             The enterprise notification audit trail is strictly restricted to Super Administrators.
           </p>
         </div>
-        <a
+        <Link
           href="/admin/leads"
           className="inline-flex items-center gap-2 bg-chip hover:bg-chip-hover text-ink font-sans text-xs px-4 py-2 rounded-xl border border-line transition-colors mt-2"
         >
           <span>Return to CRM Leads</span>
-        </a>
+        </Link>
       </div>
     );
   }

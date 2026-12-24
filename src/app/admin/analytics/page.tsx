@@ -1,8 +1,10 @@
+import Link from "next/link";
 import { getSalesPerformanceData } from "@/db/queries/skylux";
 import React from "react";
 import { getAdminSession } from "@/lib/auth/permissions";
 import { redirect, notFound } from "next/navigation";
-import { getFullAnalyticsData } from "@/db/queries/analytics";
+import { getAnalytics, reportRange } from "@/db/queries/period-report";
+import { getScopedTeamUserIds, normalizeSkyLuxRole } from "@/lib/rbac";
 import AnalyticsDashboardClient from "@/components/admin/analytics/AnalyticsDashboardClient";
 
 export const dynamic = "force-dynamic";
@@ -12,17 +14,31 @@ export const metadata = {
   robots: "noindex, nofollow",
 };
 
-export default async function AdminAnalyticsPage() {
+export default async function AdminAnalyticsPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ from?: string; to?: string; range?: string }>;
+}) {
   const session = await getAdminSession();
   if (!session) redirect("/admin/login");
 
-  // Role Gate: Super Admin & Dev Admin exclusive telemetry
-  if (session.user.role !== "SUPER_ADMIN" && session.user.role !== "DEV_ADMIN") {
-    redirect("/admin/dashboard");
-  }
-
-  // Fetch full analytics telemetry (90 days window for flexible client filtering)
-  const [analyticsData, sales] = await Promise.all([getFullAnalyticsData(90), getSalesPerformanceData()]);
-
-  return <AnalyticsDashboardClient initialData={analyticsData} sales={sales} />;
+  const role = normalizeSkyLuxRole(session.user.role);
+  if (role === "FINANCE") redirect("/admin/finance-installments");
+  if (!["ADMIN", "MANAGER", "SALES"].includes(role)) redirect("/admin/dashboard");
+  const range = reportRange(await searchParams);
+  if (!range)
+    return <Link href="/admin/analytics">Invalid dates. Reset period / فترة غير صالحة، إعادة تعيين</Link>;
+  const scope = await getScopedTeamUserIds(session.user);
+  const [analyticsData, sales] = await Promise.all([
+    getAnalytics(range.from, range.to, scope),
+    getSalesPerformanceData(scope),
+  ]);
+  return (
+    <AnalyticsDashboardClient
+      key={range.from + range.to + range.range}
+      period={range}
+      initialData={analyticsData}
+      sales={sales}
+    />
+  );
 }

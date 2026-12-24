@@ -131,19 +131,21 @@ export async function getHrDashboardData(): Promise<HrDashboardData> {
   const [employees, rawAttendance, rawLeaves, payrollRuns, rawPayslips, commissions] =
     await Promise.all([
       db.select().from(hrEmployees).orderBy(desc(hrEmployees.createdAt)),
-      db.select().from(hrAttendance).orderBy(desc(hrAttendance.date), desc(hrAttendance.id)).limit(80),
-      db.select().from(hrLeaveRequests).orderBy(desc(hrLeaveRequests.createdAt)).limit(50),
+      db.select().from(hrAttendance).orderBy(desc(hrAttendance.date), desc(hrAttendance.id)),
+      db.select().from(hrLeaveRequests).orderBy(desc(hrLeaveRequests.createdAt)),
       db.select().from(hrPayrollRuns).orderBy(desc(hrPayrollRuns.periodMonth)),
-      db.select().from(hrPayslips).orderBy(desc(hrPayslips.createdAt)).limit(120),
+      db.select().from(hrPayslips).orderBy(desc(hrPayslips.createdAt)),
       db.select().from(financeCommissions).where(eq(financeCommissions.status, "APPROVED")),
     ]);
 
   const empMap = new Map(employees.map((e) => [e.id, e]));
 
+  const cutoff=getCairoTodayString();
   const attendance: HrAttendanceRecord[] = rawAttendance.map((a) => {
     const emp = empMap.get(a.employeeId);
     return {
       ...a,
+      ...(a.date<cutoff && a.checkIn&&!a.checkOut&&a.status!=="ABSENT"?{status:"INCOMPLETE_CHECKOUT",hoursWorked:"0.00"}:{}),
       employeeName: emp?.fullName || "Unknown Staff",
       employeeCode: emp?.employeeCode || "—",
       department: emp?.department || "OPERATIONS",
@@ -217,7 +219,7 @@ export async function getHrDashboardData(): Promise<HrDashboardData> {
 
   const currentlyClockedInCount = liveTodayRoster.filter((r) => r.clockStatus === "CLOCKED_IN").length;
 
-  const targetDate = todayAttendanceRows.length > 0 ? todayDate : attendance[0]?.date;
+  const targetDate = todayDate;
   const onSiteOrPresentToday = targetDate
     ? attendance.filter(
         (a) =>

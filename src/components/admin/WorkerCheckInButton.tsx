@@ -50,6 +50,7 @@ export default function WorkerCheckInButton({ initialStatus }: WorkerCheckInButt
   const [mounted, setMounted] = useState(false);
   const [modalMode, setModalMode] = useState<"CHECK_IN" | "CHECK_OUT" | null>(null);
   const [workLocation, setWorkLocation] = useState<WorkLocationType>("HQ_OFFICE");
+  const [gps,setGps]=useState(false);
   const [siteName, setSiteName] = useState("");
   const [notes, setNotes] = useState("");
   const [busy, setBusy] = useState(false);
@@ -78,7 +79,13 @@ export default function WorkerCheckInButton({ initialStatus }: WorkerCheckInButt
     e.preventDefault();
     setBusy(true);
     setErrorMsg(null);
+    let position:GeolocationPosition|undefined;
+    if(gps){
+      try{position=await new Promise<GeolocationPosition>((resolve,reject)=>navigator.geolocation.getCurrentPosition(resolve,reject,{timeout:10000}));}
+      catch{setErrorMsg(isArabic?"تعذر تحديد الموقع، ألغِ اختيار الموقع للمحاولة بدونه":"Location unavailable. Uncheck location to continue without GPS.");setBusy(false);return;}
+    }
     const res = await workerCheckInAction({
+      latitude:position?.coords.latitude,longitude:position?.coords.longitude,
       workLocation,
       siteName,
       notes,
@@ -86,7 +93,7 @@ export default function WorkerCheckInButton({ initialStatus }: WorkerCheckInButt
     setBusy(false);
     if (res.success) {
       setModalMode(null);
-      setSiteName("");
+      setSiteName("");setGps(false);
       setNotes("");
       router.refresh();
     } else {
@@ -318,6 +325,7 @@ export default function WorkerCheckInButton({ initialStatus }: WorkerCheckInButt
                     >
                       {isArabic ? "إلغاء" : "Cancel"}
                     </button>
+                    <label className="text-xs"><input type="checkbox" checked={gps} onChange={e=>setGps(e.target.checked)}/> {isArabic?"إرفاق موقع الحضور لمرة واحدة":"Attach GPS to this check-in only"}</label>
                     <button
                       type="submit"
                       disabled={busy}

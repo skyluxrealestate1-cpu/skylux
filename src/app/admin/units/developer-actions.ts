@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import {validateMedia} from "@/lib/inventory-media";
 import { db } from "@/db";
 import {
   reDevelopers,
@@ -9,18 +10,18 @@ import {
   activityLogs,
   type SectorPaymentPlan,
 } from "@/db/schema";
-import { eq } from "drizzle-orm";
+import { and,eq } from "drizzle-orm";
 import { getAdminSession } from "@/lib/auth/permissions";
 
 async function requireAnyStaff() {
   const session = await getAdminSession();
-  if (!session) throw new Error("Unauthorized");
+  if (!session || session.isDeactivated) throw new Error("Unauthorized");
   return session;
 }
 
 async function requireSuperAdmin() {
   const session = await requireAnyStaff();
-  const isSuper = session.user.role === "SUPER_ADMIN" || session.user.role === "DEV_ADMIN";
+  const isSuper=["ADMIN","MANAGER","SUPER_ADMIN","DEV_ADMIN"].includes(session.user.role);
   if (!isSuper) throw new Error("Only Super Admin can manage developers and sectors.");
   return session;
 }
@@ -131,7 +132,8 @@ export async function createSectorWithUnitsAction(input: {
     const session = await requireSuperAdmin();
     const count = Math.min(120, Math.max(1, Math.floor(Number(input.numberOfApartments || 12))));
     const prefix = (input.unitPrefix || "APT").trim().toUpperCase().slice(0, 6);
-    const avgPrice = Number(input.avgPrice || 8500000);
+    const avgPrice = Number(input.avgPrice);
+    if(!Number.isFinite(avgPrice)||avgPrice<=0)throw Error("Enter a positive price");
     const avgArea = Math.max(40, Number(input.avgAreaSqm || 160));
     const paymentPlans = sanitizePaymentPlans(input.paymentPlans);
 
@@ -211,6 +213,8 @@ export async function updateSectorPaymentPlansAction(input: {
 }
 
 export async function addUnitsToSectorAction(input: {
+  photos?:string[];
+  floorPlanUrl?:string;
   sectorId: number;
   mode: "BULK" | "SINGLE";
   count?: number;
@@ -223,6 +227,9 @@ export async function addUnitsToSectorAction(input: {
 }) {
   try {
     const session = await requireSuperAdmin();
+    const media={photos:input.photos??[],floorPlanUrl:input.floorPlanUrl||null};
+    validateMedia("photos",media.photos);
+    validateMedia("plan",media.floorPlanUrl?[media.floorPlanUrl]:[]);
     const [sector] = await db
       .select()
       .from(reSectors)
@@ -244,7 +251,7 @@ export async function addUnitsToSectorAction(input: {
     let addedCount = 0;
 
     if (input.mode === "SINGLE") {
-      let desiredCode = (input.unitCode || `${sector.unitPrefix}-${maxUnitNumber + 1}`)
+      const desiredCode = (input.unitCode || `${sector.unitPrefix}-${maxUnitNumber + 1}`)
         .trim()
         .toUpperCase();
       if (existingCodes.has(desiredCode)) {
@@ -258,7 +265,7 @@ export async function addUnitsToSectorAction(input: {
       const floor = Math.max(0, Math.floor(Number(input.floor ?? 1)));
 
       await db.insert(reUnits).values({
-        developerId: sector.developerId,
+        ...media, developerId: sector.developerId,
         sectorId: sector.id,
         unitCode: desiredCode,
         unitNumber: maxUnitNumber + 1,
@@ -270,14 +277,15 @@ export async function addUnitsToSectorAction(input: {
       addedCount = 1;
     } else {
       const count = Math.min(100, Math.max(1, Math.floor(Number(input.count || 4))));
-      const avgPrice = Number(input.avgPrice || sector.avgPrice || 8500000);
+      const avgPrice = Number(input.avgPrice || sector.avgPrice);
+      if(!Number.isFinite(avgPrice)||avgPrice<=0)throw Error("Enter a positive price");
       const avgArea = Math.max(40, Number(input.avgAreaSqm || sector.avgAreaSqm || 160));
 
       const unitRows = Array.from({ length: count }, (_, offset) => {
         const idx = maxUnitNumber + offset;
         const floor = Math.floor(idx / 4) + 1;
         const unitOnFloor = (idx % 4) + 1;
-        let num = floor * 100 + unitOnFloor;
+        const num = floor * 100 + unitOnFloor;
         let candidateCode = `${sector.unitPrefix}-${num}`;
         let suffix = 1;
         while (existingCodes.has(candidateCode.toUpperCase())) {
@@ -289,7 +297,7 @@ export async function addUnitsToSectorAction(input: {
         const areaVariant = Math.max(45, avgArea + (unitOnFloor - 2) * 10);
         const priceVariant = Math.round(avgPrice * (areaVariant / avgArea));
         return {
-          developerId: sector.developerId,
+          ...media, developerId: sector.developerId,
           sectorId: sector.id,
           unitCode: candidateCode,
           unitNumber: idx + 1,
@@ -332,7 +340,8 @@ export async function addUnitsToSectorAction(input: {
 
 export async function deleteSectorAction(sectorId: number) {
   try {
-    await requireSuperAdmin();
+    const {user}=await requireSuperAdmin();
+    if(user.role==="MANAGER")throw new Error("Admin required");
     await db.delete(reUnits).where(eq(reUnits.sectorId, sectorId));
     await db.delete(reSectors).where(eq(reSectors.id, sectorId));
     revalidatePath("/admin/units");
@@ -344,7 +353,8 @@ export async function deleteSectorAction(sectorId: number) {
 
 export async function deleteDeveloperAction(developerId: number) {
   try {
-    await requireSuperAdmin();
+    const {user}=await requireSuperAdmin();
+    if(user.role==="MANAGER")throw new Error("Admin required");
     await db.delete(reUnits).where(eq(reUnits.developerId, developerId));
     await db.delete(reSectors).where(eq(reSectors.developerId, developerId));
     await db.delete(reDevelopers).where(eq(reDevelopers.id, developerId));
@@ -365,7 +375,7 @@ export async function markUnitSoldAction(input: {
   selectedPaymentPlan?: string;
 }) {
   try {
-    const session = await requireAnyStaff();
+    const session = await requireSuperAdmin();
     const [unit] = await db
       .select()
       .from(reUnits)
@@ -373,11 +383,11 @@ export async function markUnitSoldAction(input: {
       .limit(1);
 
     if (!unit) return { success: false, error: "Apartment unit not found." };
-    if (unit.status === "SOLD") {
-      return { success: false, error: `Unit ${unit.unitCode} is already marked SOLD by ${unit.soldByName || "another broker"}.` };
+    if (unit.status !== "AVAILABLE") {
+      return { success: false, error: `Unit ${unit.unitCode} is unavailable: ${unit.soldByName || "another broker"}.` };
     }
 
-    await db
+    const [sold]=await db
       .update(reUnits)
       .set({
         status: "SOLD",
@@ -388,7 +398,8 @@ export async function markUnitSoldAction(input: {
         soldAt: new Date(),
         updatedAt: new Date(),
       })
-      .where(eq(reUnits.id, input.unitId));
+      .where(and(eq(reUnits.id,input.unitId),eq(reUnits.status,"AVAILABLE"))).returning({id:reUnits.id});
+    if(!sold)throw Error("Unit unavailable. Refresh and retry.");
 
     await db.insert(activityLogs).values({
       adminId: session.user.id,

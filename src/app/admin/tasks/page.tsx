@@ -1,3 +1,4 @@
+import {getScopedTeamUserIds,normalizeSkyLuxRole} from "@/lib/rbac";
 import React from "react";
 import { redirect } from "next/navigation";
 import { getAdminSession } from "@/lib/auth/permissions";
@@ -11,9 +12,10 @@ export default async function AdminTasksPage() {
   if (!session) redirect("/admin/login");
 
   const isManager =
-    session.user.role === "SUPER_ADMIN" || session.user.role === "DEV_ADMIN";
+    ["ADMIN","MANAGER"].includes(normalizeSkyLuxRole(session.user.role));
+  if(["HR","FINANCE"].includes(session.user.role))redirect("/admin/dashboard");
 
-  const data = await getSkyLuxTasksFull(isManager ? undefined : session.user.id);
+  const data = await getSkyLuxTasksFull(await getScopedTeamUserIds(session.user));
 
   return <TasksClient data={data} isManager={isManager} />;
 }

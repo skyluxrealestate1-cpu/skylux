@@ -6,7 +6,7 @@ import {
   pgTable,
   serial,
   text,
-  timestamp,
+  timestamp, doublePrecision,
   boolean,
   integer,
   numeric,
@@ -20,15 +20,16 @@ export const businessRequests = pgTable("business_requests", {
 
   // Customer info
   name: text("name").notNull(),
+  nameAr: text("name_ar"),
   phone: text("phone").notNull(),
   secondaryPhone: text("secondary_phone"),
   email: text("email"),
   whatsapp: text("whatsapp"),
 
-  // Business info
-  companyName: text("company_name").notNull(),
-  industry: text("industry").notNull(),
-  businessType: text("business_type").notNull(),
+  // Business / Legacy compatibility info (optional defaults for Real Estate)
+  companyName: text("company_name").default("").notNull(),
+  industry: text("industry").default("").notNull(),
+  businessType: text("business_type").default("").notNull(),
   isEstablished: text("is_established"), // YES | NO | NOT_SURE
 
   // Services
@@ -62,7 +63,9 @@ export const businessRequests = pgTable("business_requests", {
 
   // SkyLux Real Estate Buyer Qualification & Stage Fields
   area: text("area"), // Madinaty | Future City | Wesal | New Cairo
-  unitType: text("unit_type"), // Apartment, 3 bedrooms | Garden unit | Villa | Townhouse
+  unitType: text("unit_type"), // Apartment | Garden unit | Villa | Townhouse
+  bedrooms: integer("bedrooms"),
+  paymentMethod: text("payment_method"), // CASH | INSTALLMENTS | MORTGAGE
   budgetMin: numeric("budget_min", { precision: 14, scale: 2 }),
   budgetMax: numeric("budget_max", { precision: 14, scale: 2 }),
   budgetLabel: text("budget_label"), // e.g. "EGP 6–8M"
@@ -74,6 +77,12 @@ export const businessRequests = pgTable("business_requests", {
   replyMinutes: integer("reply_minutes"), // Minutes to first agent response
   eoiAmount: numeric("eoi_amount", { precision: 14, scale: 2 }),
   linkedUnitId: integer("linked_unit_id"),
+  stageOverrideReason: text("stage_override_reason"),
+
+  // Immutable Audit Soft-Archiving (Bug #12)
+  isArchived: boolean("is_archived").default(false).notNull(),
+  archivedAt: timestamp("archived_at"),
+  archivedBy: text("archived_by"),
 
   // Timestamps
   createdAt: timestamp("created_at").defaultNow().notNull(),
@@ -126,8 +135,9 @@ export const user = pgTable("user", {
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 
-  // Custom admin fields
-  role: text("role").default("ADMIN").notNull(), // SUPER_ADMIN | ADMIN
+  // Custom 6-role RBAC & hierarchy fields
+  role: text("role").default("SALES").notNull(), // ADMIN | MANAGER | SALES | AGENT | HR | FINANCE (plus SUPER_ADMIN | DEV_ADMIN)
+  managerId: text("manager_id"), // Direct reporting manager user.id
   permissions: jsonb("permissions").$type<string[]>().default([]),
   isActive: boolean("is_active").default(true).notNull(),
 });
@@ -236,6 +246,7 @@ export const offices = pgTable("offices", {
 
 // ---- Notifications (Enterprise CRM Alert Stream) ----
 export const notifications = pgTable("notifications", {
+  reminderKey:text("reminder_key"),
   id: serial("id").primaryKey(),
   userId: text("user_id").notNull(), // Recipient admin ID
   actorId: text("actor_id"), // Who initiated the action (admin ID or null if client/system)
@@ -324,6 +335,9 @@ export const systemSubscription = pgTable("system_subscription", {
 // ---- HR Employees & Real Estate Brokers ----
 export const hrEmployees = pgTable("hr_employees", {
   id: serial("id").primaryKey(),
+  monthlyTarget:numeric("monthly_target",{precision:14,scale:2}),
+  annualLeaveDays:integer("annual_leave_days"),
+  lateFee:numeric("late_fee",{precision:12,scale:2}),
   employeeCode: text("employee_code").notNull().unique(),
   userId: text("user_id"), // Optional link to CRM user.id
   fullName: text("full_name").notNull(),
@@ -349,12 +363,13 @@ export const hrAttendance = pgTable("hr_attendance", {
   id: serial("id").primaryKey(),
   employeeId: integer("employee_id").notNull(),
   date: text("date").notNull(), // YYYY-MM-DD
+  latitude:doublePrecision("latitude"), longitude:doublePrecision("longitude"),
   checkIn: text("check_in"), // HH:mm
   checkOut: text("check_out"), // HH:mm
   workLocation: text("work_location").default("HQ_OFFICE").notNull(), // HQ_OFFICE | PROJECT_SITE | CLIENT_VIEWING | REMOTE
   siteName: text("site_name"), // e.g., "Mivida New Cairo Site Visit"
-  status: text("status").default("PRESENT").notNull(), // PRESENT | LATE | ABSENT | SITE_VISIT | HALF_DAY
-  hoursWorked: numeric("hours_worked", { precision: 5, scale: 2 }).default("8.00").notNull(),
+  status: text("status").default("PRESENT").notNull(), // PRESENT | LATE | ABSENT | SITE_VISIT | HALF_DAY | INCOMPLETE_CHECKOUT
+  hoursWorked: numeric("hours_worked", { precision: 5, scale: 2 }).default("0.00").notNull(),
   notes: text("notes"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
@@ -386,6 +401,9 @@ export const hrPayrollRuns = pgTable("hr_payroll_runs", {
   totalNetPayout: numeric("total_net_payout", { precision: 14, scale: 2 }).default("0.00").notNull(),
   employeeCount: integer("employee_count").default(0).notNull(),
   processedBy: text("processed_by"),
+  approvedBy: text("approved_by"),
+  approvedAt: timestamp("approved_at"),
+  paidBy: text("paid_by"),
   paidAt: timestamp("paid_at"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
@@ -483,9 +501,12 @@ export const financeCommissions = pgTable("finance_commissions", {
   ratePercent: numeric("rate_percent", { precision: 5, scale: 2 }).notNull(),
   commissionAmount: numeric("commission_amount", { precision: 14, scale: 2 }).notNull(),
   milestoneStage: text("milestone_stage").default("ON_CONTRACT").notNull(), // ON_BOOKING | ON_CONTRACT | ON_FIRST_INSTALLMENT
-  status: text("status").default("ACCRUED").notNull(), // ACCRUED | APPROVED | PAID_IN_PAYROLL | CLAWBACK
+  status: text("status").default("ACCRUED").notNull(), // ACCRUED | APPROVED | PAID_IN_PAYROLL | PAID | CLAWBACK
   payrollRunId: integer("payroll_run_id"),
+  approvedBy: text("approved_by"),
   approvedAt: timestamp("approved_at"),
+  paidBy: text("paid_by"),
+  paidAt: timestamp("paid_at"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 
@@ -538,6 +559,7 @@ export const reSectors = pgTable("re_sectors", {
   developerId: integer("developer_id").notNull(),
   nameEn: text("name_en").notNull(),
   nameAr: text("name_ar").notNull(),
+  coverImage: text("cover_image"),
   unitPrefix: text("unit_prefix").default("APT").notNull(),
   totalUnits: integer("total_units").default(12).notNull(),
   avgPrice: numeric("avg_price", { precision: 14, scale: 2 }).default("8500000.00").notNull(),
@@ -558,6 +580,9 @@ export const reUnits = pgTable("re_units", {
   deliveryYear: text("delivery_year").default("2028"),
   paymentPlanSummary: text("payment_plan_summary").default("10% down, 8 years"),
   photos: jsonb("photos").$type<string[]>().default([]),
+  holdUntil: timestamp("hold_until",{withTimezone:true}),
+  holdBy:text("hold_by"),
+  floorPlanUrl: text("floor_plan_url"),
   reservedForLeadId: integer("reserved_for_lead_id"),
   unitNumber: integer("unit_number").notNull(),
   floor: integer("floor").default(1).notNull(),

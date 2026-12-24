@@ -9,8 +9,10 @@ import {
   deleteLeadAction,
 } from "@/app/admin-actions";
 import { translateLeadStatus } from "@/lib/translate-lead";
+import { getSkyLuxStageDef, normalizeToSkyLuxStage } from "@/lib/skylux-stages";
+import { isTerminalStage } from "@/lib/stage-gates";
 import type { LeadStatus, LeadPriority } from "@/types";
-import { LEAD_STATUSES, LEAD_PRIORITIES } from "@/types";
+import { SKYLUX_STAGES, LEAD_PRIORITIES } from "@/types";
 import { useRouter } from "next/navigation";
 import { Trash2, AlertCircle, Check, Calendar, ChevronDown, Clock, X } from "lucide-react";
 import { useLanguage } from "@/components/LanguageContext";
@@ -221,14 +223,7 @@ export default function LeadManagementBar({
     }
   };
 
-  const statusLabelMap: Record<string, string> = {
-    NEW: t.admin.statusNew,
-    CONTACTED: t.admin.statusContacted,
-    IN_PROGRESS: t.admin.statusInProgress,
-    COMPLETED: t.admin.statusCompleted,
-    CANCELLED: t.admin.statusCancelled,
-    ON_HOLD: t.admin.statusOnHold,
-  };
+  const normalizedCurrentStage = normalizeToSkyLuxStage(currentStatus);
 
   const priorityLabelMap: Record<string, string> = {
     LOW: t.admin.priorityLow,
@@ -237,10 +232,13 @@ export default function LeadManagementBar({
     URGENT: t.admin.priorityUrgent,
   };
 
-  const statusOptions = LEAD_STATUSES.map((s) => ({
-    value: s,
-    label: statusLabelMap[s] || translateLeadStatus(s, isArabic),
-  }));
+  const statusOptions = SKYLUX_STAGES.map((s) => {
+    const def = getSkyLuxStageDef(s);
+    return {
+      value: s,
+      label: `${def.numberLabel}. ${isArabic ? def.labelAr : def.labelEn}`,
+    };
+  });
 
   const priorityOptions = LEAD_PRIORITIES.map((p) => ({
     value: p,
@@ -252,8 +250,9 @@ export default function LeadManagementBar({
     ...admins.map((a) => ({ value: a.id, label: a.name })),
   ];
 
-  const followUpInfo = currentFollowUpAt ? getFollowUpStatus(currentFollowUpAt) : null;
-  const followUpDateObj = currentFollowUpAt ? new Date(currentFollowUpAt) : null;
+  const terminal = isTerminalStage(currentStatus);
+  const followUpInfo = !terminal && currentFollowUpAt ? getFollowUpStatus(currentFollowUpAt) : null;
+  const followUpDateObj = !terminal && currentFollowUpAt ? new Date(currentFollowUpAt) : null;
   const followUpDateFormatted = followUpDateObj
     ? followUpDateObj.toLocaleDateString(isArabic ? "ar-EG" : "en-US", {
         month: "short",
@@ -278,7 +277,7 @@ export default function LeadManagementBar({
         {/* Status selector */}
         <AdminSelect
           label={t.admin.pipelineStatus}
-          value={currentStatus}
+          value={normalizedCurrentStage}
           disabled={!canChangeStatus || loading}
           options={statusOptions}
           onChange={(val) => handleStatusChange(val as LeadStatus)}
