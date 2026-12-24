@@ -67,7 +67,7 @@ export const pool =
   new Pool({
     connectionString: sanitizedDatabaseUrl,
     ...(process.env.VERCEL ? { max: 2, idleTimeoutMillis: 3000 } : {}),
-    ssl: { rejectUnauthorized: false },
+    ssl: ["127.0.0.1","localhost"].includes(endpoint.hostname)&&new URL(rawDatabaseUrl).searchParams.get("sslmode")==="disable" ? false : { rejectUnauthorized: false },
   });
 
 if (process.env.NODE_ENV !== "production") {

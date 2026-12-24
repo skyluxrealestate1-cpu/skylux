@@ -1,16 +1,17 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import {validateMedia} from "@/lib/inventory-media";
+import { validateMedia } from "@/lib/inventory-media";
 import { db } from "@/db";
 import {
   reDevelopers,
+  financeContracts,
   reSectors,
   reUnits,
   activityLogs,
   type SectorPaymentPlan,
 } from "@/db/schema";
-import { and,eq } from "drizzle-orm";
+import { and, eq, ne } from "drizzle-orm";
 import { getAdminSession } from "@/lib/auth/permissions";
 
 async function requireAnyStaff() {
@@ -21,7 +22,7 @@ async function requireAnyStaff() {
 
 async function requireSuperAdmin() {
   const session = await requireAnyStaff();
-  const isSuper=["ADMIN","MANAGER","SUPER_ADMIN","DEV_ADMIN"].includes(session.user.role);
+  const isSuper = ["ADMIN", "MANAGER", "SUPER_ADMIN", "DEV_ADMIN"].includes(session.user.role);
   if (!isSuper) throw new Error("Only Super Admin can manage developers and sectors.");
   return session;
 }
@@ -31,10 +32,14 @@ export async function createDeveloperAction(input: {
   nameAr: string;
   locationEn: string;
   locationAr: string;
+  commissionRate: string;
   coverImage?: string;
 }) {
   try {
     const session = await requireSuperAdmin();
+    const rate = Number(input.commissionRate);
+    if (!input.commissionRate?.trim() || !Number.isFinite(rate) || rate < 0 || rate > 100)
+      throw Error("Enter a commission percentage between 0 and 100");
     const baseSlug = input.nameEn
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, "-")
@@ -52,6 +57,7 @@ export async function createDeveloperAction(input: {
       .insert(reDevelopers)
       .values({
         slug,
+        commissionRate: rate.toFixed(2),
         nameEn: input.nameEn.trim(),
         nameAr: (input.nameAr || input.nameEn).trim(),
         logoInitials: initials || "RE",
@@ -102,9 +108,7 @@ function sanitizePaymentPlans(plans?: SectorPaymentPlan[]): SectorPaymentPlan[] 
           ? `Full Cash${disc > 0 ? ` (${disc}% Off)` : ""}`
           : `${dp}% Down • ${years}Y ${freq.replace("_", " ")}`;
       const fallbackAr =
-        freq === "CASH"
-          ? `كاش كامل${disc > 0 ? ` (خصم ${disc}%)` : ""}`
-          : `مقدم ${dp}% • ${years} سنوات`;
+        freq === "CASH" ? `كاش كامل${disc > 0 ? ` (خصم ${disc}%)` : ""}` : `مقدم ${dp}% • ${years} سنوات`;
       return {
         id: p.id || `plan-${idx + 1}`,
         labelEn: p.labelEn?.trim() || fallbackEn,
@@ -133,7 +137,7 @@ export async function createSectorWithUnitsAction(input: {
     const count = Math.min(120, Math.max(1, Math.floor(Number(input.numberOfApartments || 12))));
     const prefix = (input.unitPrefix || "APT").trim().toUpperCase().slice(0, 6);
     const avgPrice = Number(input.avgPrice);
-    if(!Number.isFinite(avgPrice)||avgPrice<=0)throw Error("Enter a positive price");
+    if (!Number.isFinite(avgPrice) || avgPrice <= 0) throw Error("Enter a positive price");
     const avgArea = Math.max(40, Number(input.avgAreaSqm || 160));
     const paymentPlans = sanitizePaymentPlans(input.paymentPlans);
 
@@ -197,10 +201,7 @@ export async function updateSectorPaymentPlansAction(input: {
   try {
     await requireSuperAdmin();
     const cleaned = sanitizePaymentPlans(input.paymentPlans);
-    await db
-      .update(reSectors)
-      .set({ paymentPlans: cleaned })
-      .where(eq(reSectors.id, input.sectorId));
+    await db.update(reSectors).set({ paymentPlans: cleaned }).where(eq(reSectors.id, input.sectorId));
 
     revalidatePath("/admin/units");
     return { success: true, data: cleaned };
@@ -213,8 +214,8 @@ export async function updateSectorPaymentPlansAction(input: {
 }
 
 export async function addUnitsToSectorAction(input: {
-  photos?:string[];
-  floorPlanUrl?:string;
+  photos?: string[];
+  floorPlanUrl?: string;
   sectorId: number;
   mode: "BULK" | "SINGLE";
   count?: number;
@@ -227,23 +228,16 @@ export async function addUnitsToSectorAction(input: {
 }) {
   try {
     const session = await requireSuperAdmin();
-    const media={photos:input.photos??[],floorPlanUrl:input.floorPlanUrl||null};
-    validateMedia("photos",media.photos);
-    validateMedia("plan",media.floorPlanUrl?[media.floorPlanUrl]:[]);
-    const [sector] = await db
-      .select()
-      .from(reSectors)
-      .where(eq(reSectors.id, input.sectorId))
-      .limit(1);
+    const media = { photos: input.photos ?? [], floorPlanUrl: input.floorPlanUrl || null };
+    validateMedia("photos", media.photos);
+    validateMedia("plan", media.floorPlanUrl ? [media.floorPlanUrl] : []);
+    const [sector] = await db.select().from(reSectors).where(eq(reSectors.id, input.sectorId)).limit(1);
 
     if (!sector) {
       return { success: false, error: "Sector not found." };
     }
 
-    const existing = await db
-      .select()
-      .from(reUnits)
-      .where(eq(reUnits.sectorId, input.sectorId));
+    const existing = await db.select().from(reUnits).where(eq(reUnits.sectorId, input.sectorId));
 
     const existingCodes = new Set(existing.map((u) => u.unitCode.toUpperCase()));
     const maxUnitNumber = existing.reduce((max, u) => Math.max(max, u.unitNumber), 0);
@@ -251,9 +245,7 @@ export async function addUnitsToSectorAction(input: {
     let addedCount = 0;
 
     if (input.mode === "SINGLE") {
-      const desiredCode = (input.unitCode || `${sector.unitPrefix}-${maxUnitNumber + 1}`)
-        .trim()
-        .toUpperCase();
+      const desiredCode = (input.unitCode || `${sector.unitPrefix}-${maxUnitNumber + 1}`).trim().toUpperCase();
       if (existingCodes.has(desiredCode)) {
         return {
           success: false,
@@ -265,7 +257,8 @@ export async function addUnitsToSectorAction(input: {
       const floor = Math.max(0, Math.floor(Number(input.floor ?? 1)));
 
       await db.insert(reUnits).values({
-        ...media, developerId: sector.developerId,
+        ...media,
+        developerId: sector.developerId,
         sectorId: sector.id,
         unitCode: desiredCode,
         unitNumber: maxUnitNumber + 1,
@@ -278,7 +271,7 @@ export async function addUnitsToSectorAction(input: {
     } else {
       const count = Math.min(100, Math.max(1, Math.floor(Number(input.count || 4))));
       const avgPrice = Number(input.avgPrice || sector.avgPrice);
-      if(!Number.isFinite(avgPrice)||avgPrice<=0)throw Error("Enter a positive price");
+      if (!Number.isFinite(avgPrice) || avgPrice <= 0) throw Error("Enter a positive price");
       const avgArea = Math.max(40, Number(input.avgAreaSqm || sector.avgAreaSqm || 160));
 
       const unitRows = Array.from({ length: count }, (_, offset) => {
@@ -297,7 +290,8 @@ export async function addUnitsToSectorAction(input: {
         const areaVariant = Math.max(45, avgArea + (unitOnFloor - 2) * 10);
         const priceVariant = Math.round(avgPrice * (areaVariant / avgArea));
         return {
-          ...media, developerId: sector.developerId,
+          ...media,
+          developerId: sector.developerId,
           sectorId: sector.id,
           unitCode: candidateCode,
           unitNumber: idx + 1,
@@ -340,10 +334,24 @@ export async function addUnitsToSectorAction(input: {
 
 export async function deleteSectorAction(sectorId: number) {
   try {
-    const {user}=await requireSuperAdmin();
-    if(user.role==="MANAGER")throw new Error("Admin required");
-    await db.delete(reUnits).where(eq(reUnits.sectorId, sectorId));
-    await db.delete(reSectors).where(eq(reSectors.id, sectorId));
+    const { user } = await requireSuperAdmin();
+    if (user.role === "MANAGER") throw new Error("Admin required");
+    await db.transaction(async (tx) => {
+      const units = await tx.select().from(reUnits).where(eq(reUnits.sectorId, sectorId)).for("update");
+      if (units.some((u) => u.status !== "AVAILABLE")) throw Error("Cannot delete unavailable units");
+      const [linked] = await tx
+        .select({ id: financeContracts.id })
+        .from(financeContracts)
+        .innerJoin(reUnits, eq(financeContracts.unitId, reUnits.id))
+        .where(eq(reUnits.sectorId, sectorId))
+        .limit(1);
+      if (linked) throw Error("Inventory is linked to a contract");
+      await tx.delete(reUnits).where(eq(reUnits.sectorId, sectorId));
+      await tx.delete(reSectors).where(eq(reSectors.id, sectorId));
+      await tx
+        .insert(activityLogs)
+        .values({ adminId: user.id, action: "inventory.deleted", metadata: { sectorId, units: units.length } });
+    });
     revalidatePath("/admin/units");
     return { success: true };
   } catch (err: unknown) {
@@ -353,11 +361,25 @@ export async function deleteSectorAction(sectorId: number) {
 
 export async function deleteDeveloperAction(developerId: number) {
   try {
-    const {user}=await requireSuperAdmin();
-    if(user.role==="MANAGER")throw new Error("Admin required");
-    await db.delete(reUnits).where(eq(reUnits.developerId, developerId));
-    await db.delete(reSectors).where(eq(reSectors.developerId, developerId));
-    await db.delete(reDevelopers).where(eq(reDevelopers.id, developerId));
+    const { user } = await requireSuperAdmin();
+    if (user.role === "MANAGER") throw new Error("Admin required");
+    await db.transaction(async (tx) => {
+      const units = await tx.select().from(reUnits).where(eq(reUnits.developerId, developerId)).for("update");
+      if (units.some((u) => u.status !== "AVAILABLE")) throw Error("Cannot delete unavailable units");
+      const [linked] = await tx
+        .select({ id: financeContracts.id })
+        .from(financeContracts)
+        .innerJoin(reUnits, eq(financeContracts.unitId, reUnits.id))
+        .where(eq(reUnits.developerId, developerId))
+        .limit(1);
+      if (linked) throw Error("Inventory is linked to a contract");
+      await tx.delete(reUnits).where(eq(reUnits.developerId, developerId));
+      await tx.delete(reSectors).where(eq(reSectors.developerId, developerId));
+      await tx.delete(reDevelopers).where(eq(reDevelopers.id, developerId));
+      await tx
+        .insert(activityLogs)
+        .values({ adminId: user.id, action: "inventory.deleted", metadata: { developerId, units: units.length } });
+    });
     revalidatePath("/admin/units");
     return { success: true };
   } catch (err: unknown) {
@@ -376,18 +398,17 @@ export async function markUnitSoldAction(input: {
 }) {
   try {
     const session = await requireSuperAdmin();
-    const [unit] = await db
-      .select()
-      .from(reUnits)
-      .where(eq(reUnits.id, input.unitId))
-      .limit(1);
+    const [unit] = await db.select().from(reUnits).where(eq(reUnits.id, input.unitId)).limit(1);
 
     if (!unit) return { success: false, error: "Apartment unit not found." };
     if (unit.status !== "AVAILABLE") {
-      return { success: false, error: `Unit ${unit.unitCode} is unavailable: ${unit.soldByName || "another broker"}.` };
+      return {
+        success: false,
+        error: `Unit ${unit.unitCode} is unavailable: ${unit.soldByName || "another broker"}.`,
+      };
     }
 
-    const [sold]=await db
+    const [sold] = await db
       .update(reUnits)
       .set({
         status: "SOLD",
@@ -398,8 +419,9 @@ export async function markUnitSoldAction(input: {
         soldAt: new Date(),
         updatedAt: new Date(),
       })
-      .where(and(eq(reUnits.id,input.unitId),eq(reUnits.status,"AVAILABLE"))).returning({id:reUnits.id});
-    if(!sold)throw Error("Unit unavailable. Refresh and retry.");
+      .where(and(eq(reUnits.id, input.unitId), eq(reUnits.status, "AVAILABLE")))
+      .returning({ id: reUnits.id });
+    if (!sold) throw Error("Unit unavailable. Refresh and retry.");
 
     await db.insert(activityLogs).values({
       adminId: session.user.id,
@@ -426,7 +448,12 @@ export async function markUnitSoldAction(input: {
 export async function reopenUnitAvailableAction(unitId: number) {
   try {
     const session = await requireSuperAdmin();
-    await db
+    const [active] = await db
+      .select()
+      .from(financeContracts)
+      .where(and(eq(financeContracts.unitId, unitId), ne(financeContracts.status, "CANCELLED")));
+    if (active) throw Error("Cancel the active deal first");
+    const [opened] = await db
       .update(reUnits)
       .set({
         status: "AVAILABLE",
@@ -437,7 +464,9 @@ export async function reopenUnitAvailableAction(unitId: number) {
         soldAt: null,
         updatedAt: new Date(),
       })
-      .where(eq(reUnits.id, unitId));
+      .where(and(eq(reUnits.id, unitId), eq(reUnits.status, "SOLD")))
+      .returning({ id: reUnits.id });
+    if (!opened) throw Error("Only sold units can be reopened");
 
     await db.insert(activityLogs).values({
       adminId: session.user.id,

@@ -46,7 +46,8 @@ function generateSecurePassword(): string {
   return pass;
 }
 
-export default function UpdateAdminPasswordModal({
+export default function UpdateAdminPasswordModal(props:UpdateAdminPasswordModalProps){return props.isOpen?<UpdateAdminPasswordModalBody {...props}/>:null}
+function UpdateAdminPasswordModalBody({
   isOpen,
   onClose,
   admin,
@@ -63,15 +64,6 @@ export default function UpdateAdminPasswordModal({
   const [success, setSuccess] = useState(false);
 
   useEffect(() => {
-    if (!isOpen) {
-      setNewPassword("");
-      setShowPassword(false);
-      setCopied(false);
-      setError("");
-      setSuccess(false);
-      return;
-    }
-
     const originalOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
 

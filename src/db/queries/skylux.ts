@@ -501,9 +501,9 @@ export async function getSkyLuxDealsFull(scope: string[] | null, external: boole
         .reduce((acc, p) => acc + Number(p.paidAmount || p.amount || 0), 0);
 
     const unitPriceNum = Number(c.unitPrice || 0);
-    const commRate = Number(c.commissionRate || dev?.commissionRate || 2.5);
+    const commRate = Number(c.commissionRate ?? dev?.commissionRate);
     const totalCommission = (unitPriceNum * commRate) / 100;
-    const agentSharePct = Number(c.agentSharePercent || settings.defaultAgentSharePercent || 40);
+    const agentSharePct = Number(c.agentSharePercent ?? settings.defaultAgentSharePercent);
     const agentCommission = (totalCommission * agentSharePct) / 100;
     const skyluxNetCommission = totalCommission - agentCommission;
 
@@ -534,20 +534,20 @@ export async function getSkyLuxDealsFull(scope: string[] | null, external: boole
       area: l.area || "—",
       assignedTo: l.assignedTo,
     })),
-    availableUnits: units
+    availableUnits: (paymentsOnly?[]:units)
       .filter((u) => u.status === "AVAILABLE")
       .map((u) => ({
         id: u.id,
         unitCode: u.unitCode,
         title: u.unitTitle || `${u.unitType || "Unit"} ${u.unitCode}`,
-        areaName: u.areaName || "Madinaty",
+        areaName: u.areaName || "—",
         price: Number(u.price || 0),
         developerId: u.developerId,
       })),
     agents: users
-      .filter((u) => u.role !== "DEV_ADMIN")
+      .filter((u) => !paymentsOnly&&u.role!=="DEV_ADMIN"&&(!scope||scope.includes(u.id)))
       .map((u) => ({ id: u.id, name: u.name.split(" (")[0] })),
-    defaultAgentSharePercent: Number(settings.defaultAgentSharePercent || 40),
+    defaultAgentSharePercent: Number(settings.defaultAgentSharePercent),
   };
 }
 

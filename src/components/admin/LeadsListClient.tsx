@@ -65,6 +65,7 @@ export default function LeadsListClient({
   const { language } = useLanguage();
   const isAr = language === "ar";
   const router = useRouter();
+  const [now]=useState(()=>Date.now());
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [newLeadOpen, setNewLeadOpen] = useState(false);
@@ -178,7 +179,7 @@ export default function LeadsListClient({
       };
     }
 
-    const now = Date.now();
+
     if (lead.followUpAt) {
       const due = new Date(lead.followUpAt);
       const diffDays = Math.floor((now - due.getTime()) / 86400000);

@@ -664,3 +664,19 @@ export const skyluxSettings = pgTable("skylux_settings", {
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 });
 
+
+export const dealReviews=pgTable("deal_reviews",{
+  id:serial("id").primaryKey(),
+  contractId:integer("contract_id").notNull().references(()=>financeContracts.id),
+  requestedBy:text("requested_by").notNull(),
+  assignedAgent:text("assigned_agent"),
+  kind:text("kind").notNull(),
+  reason:text("reason").notNull(),
+  previousPrice:numeric("previous_price",{precision:16,scale:2}).notNull(),
+  proposedPrice:numeric("proposed_price",{precision:16,scale:2}),
+  previousStage:text("previous_stage").notNull(),
+  status:text("status").notNull().default("PENDING"),
+  reviewedBy:text("reviewed_by"),
+  reviewedAt:timestamp("reviewed_at"),
+  createdAt:timestamp("created_at").notNull().defaultNow()
+});

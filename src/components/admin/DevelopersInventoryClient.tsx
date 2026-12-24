@@ -40,7 +40,7 @@ import {
 
 interface DevelopersInventoryClientProps {
   developers: ReDeveloperWithInventory[];
-  isSuperAdmin: boolean;
+  isSuperAdmin: boolean;canDelete:boolean;
   currentUserName: string;
 }
 
@@ -100,7 +100,7 @@ function computePlanMetrics(unitPrice: number, plan: SectorPaymentPlan) {
 
 export default function DevelopersInventoryClient({
   developers,
-  isSuperAdmin,
+  isSuperAdmin,canDelete,
   currentUserName,
 }: DevelopersInventoryClientProps) {
   const { language } = useLanguage();
@@ -109,7 +109,8 @@ export default function DevelopersInventoryClient({
 
   const [selectedDevId, setSelectedDevId] = useState<number | null>(null);
   const [selectedSectorId, setSelectedSectorId] = useState<number | null>(null);
-  const [unitFilter, setUnitFilter] = useState<"ALL" | "AVAILABLE" | "SOLD">("ALL");
+  const statusLabel=(status:string)=>isArabic?({ALL:"الكل",SOLD:"مباع",AVAILABLE:"متاح",RESERVED:"محجوز",HELD:"حجز مؤقت"} as Record<string,string>)[status]||"غير متاح":status;
+  const [unitFilter, setUnitFilter] = useState<"ALL" | "AVAILABLE" | "RESERVED" | "HELD" | "SOLD">("ALL");
   const [searchQuery, setSearchQuery] = useState("");
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState<{ type: "ok" | "err"; text: string } | null>(null);
@@ -124,12 +125,14 @@ export default function DevelopersInventoryClient({
   const mediaPending=uploadingPhotos||uploadingPlan;
   const [showAddUnits, setShowAddUnits] = useState(false);
   const [showEditPlans, setShowEditPlans] = useState(false);
-  const [activeUnit, setActiveUnit] = useState<ReUnit | null>(null);
+  const [unitSelection,setActiveUnit]=useState<ReUnit|null>(null);
+  const activeUnit=unitSelection?developers.flatMap(d=>d.sectors).flatMap(sector=>sector.units).find(u=>u.id===unitSelection.id):null;
   const [buyerNameInput, setBuyerNameInput] = useState("");
   const [selectedPlanId, setSelectedPlanId] = useState<string>("");
 
   // Developer form
   const [devForm, setDevForm] = useState({
+    commissionRate:"",
     nameEn: "",
     nameAr: "",
     locationEn: "New Cairo & North Coast",
@@ -187,12 +190,6 @@ export default function DevelopersInventoryClient({
 
   const activeSectorPlans: SectorPaymentPlan[] = activeSector?.paymentPlans ?? [];
 
-  // Reset selectedPlanId whenever sector changes
-  useEffect(() => {
-    const firstPlanId = activeSector?.paymentPlans?.[0]?.id || "";
-    setSelectedPlanId(firstPlanId);
-  }, [activeSector?.id]);
-
   // Global KPI stats
   const totalDevs = developers.length;
   const totalSectors = developers.reduce((sum, d) => sum + d.sectors.length, 0);
@@ -248,7 +245,7 @@ export default function DevelopersInventoryClient({
     setBusy(false);
     if (res.success && res.data) {
       setShowAddDev(false);
-      setDevForm({ ...devForm, nameEn: "", nameAr: "" });
+      setDevForm({ ...devForm, nameEn: "", nameAr: "",commissionRate:"",coverImage:"" });
       notify("ok", isArabic ? "تمت إضافة المطور العقاري بنجاح" : `Developer "${res.data.nameEn}" added!`);
       router.refresh();
     } else {
@@ -577,7 +574,7 @@ export default function DevelopersInventoryClient({
                       >
                         {dev.sectors.length} {dev.sectors.length === 1 ? (isArabic ? "قطاع" : "Sector") : (isArabic ? "قطاعات" : "Sectors")}
                       </span>
-                      {isSuperAdmin && (
+                      {canDelete && (
                         <button
                           type="button"
                           onClick={async (e) => {
@@ -746,7 +743,7 @@ export default function DevelopersInventoryClient({
 
                   {/* Availability Filter */}
                   <div className="flex items-center gap-1 p-1 rounded-xl bg-chip border border-line">
-                    {(["ALL", "AVAILABLE", "SOLD"] as const).map((f) => (
+                    {(["ALL", "AVAILABLE", "RESERVED", "HELD", "SOLD"] as const).map((f) => (
                       <button
                         key={f}
                         type="button"
@@ -759,12 +756,12 @@ export default function DevelopersInventoryClient({
                             : "text-muted hover:text-ink"
                         }`}
                       >
-                        {f}
+                        {statusLabel(f)}
                       </button>
                     ))}
                   </div>
 
-                  {isSuperAdmin && (
+                  {canDelete && (
                     <button
                       type="button"
                       onClick={async () => {
@@ -891,7 +888,7 @@ export default function DevelopersInventoryClient({
                         className={`p-3.5 rounded-xl border-2 text-start transition-all cursor-pointer flex flex-col justify-between gap-2 relative overflow-hidden ${
                           isSold
                             ? "bg-rose-600/15 border-rose-500 hover:bg-rose-600/25 shadow-sm shadow-rose-600/15"
-                            : "bg-emerald-500/10 border-emerald-500/40 hover:border-emerald-500 hover:bg-emerald-500/20 hover:-translate-y-0.5 shadow-xs"
+                            : unit.status!=="AVAILABLE" ? "bg-amber-500/10 border-amber-500/60" : "bg-emerald-500/10 border-emerald-500/40 hover:border-emerald-500 hover:bg-emerald-500/20 hover:-translate-y-0.5 shadow-xs"
                         }`}
                       >
                         <div className="flex items-center justify-between gap-1">
@@ -908,7 +905,7 @@ export default function DevelopersInventoryClient({
                               isSold ? "bg-rose-600 text-white" : "bg-[#D4AF37] hover:bg-[#DEC164] text-[#0B1428]"
                             }`}
                           >
-                            {isSold ? (isArabic ? "مباع" : "SOLD") : isArabic ? "متاح" : "OPEN"}
+                            {statusLabel(unit.status)}
                           </span>
                         </div>
 
@@ -957,7 +954,7 @@ export default function DevelopersInventoryClient({
           >
             <InventoryMedia kind="photos" id={activeUnit.id} initial={activeUnit.photos||[]} editable={isSuperAdmin}/>
             <InventoryMedia kind="plan" id={activeUnit.id} initial={activeUnit.floorPlanUrl?[activeUnit.floorPlanUrl]:[]} editable={isSuperAdmin}/>
-            {activeUnit.status === "AVAILABLE" ? (
+            {activeUnit.status==="AVAILABLE"&&!isSuperAdmin?<div className="flex items-center justify-between"><b>{activeUnit.unitCode} · {statusLabel(activeUnit.status)}</b><button onClick={()=>setActiveUnit(null)}>{isArabic?"إغلاق":"Close"}</button></div>:activeUnit.status === "AVAILABLE" ? (
               <form onSubmit={handleMarkSold} className="space-y-4">
                 <div className="flex items-center justify-between gap-2">
                   <div>
@@ -1065,6 +1062,13 @@ export default function DevelopersInventoryClient({
                   </button>
                 </div>
               </form>
+            ) : activeUnit.status!=="SOLD" ? (
+              <div className="space-y-3">
+                <strong>{activeUnit.unitCode} · {statusLabel(activeUnit.status)}</strong>
+                {activeUnit.holdUntil && <p>{isArabic?"حتى":"Until"} {new Date(activeUnit.holdUntil).toLocaleString(isArabic?"ar-EG":"en-GB",{timeZone:"Africa/Cairo"})}</p>}
+                <p>{isArabic?"هذه الوحدة غير متاحة للبيع.":"This apartment is unavailable for sale."}</p>
+                <button type="button" className="rounded-lg bg-chip p-3" onClick={()=>setActiveUnit(null)}>{isArabic?"إغلاق":"Close"}</button>
+              </div>
             ) : (
               <div className="space-y-4">
                 <div className="flex items-center justify-between">
@@ -1101,7 +1105,7 @@ export default function DevelopersInventoryClient({
                   <div className="flex justify-between gap-2">
                     <span className={`text-muted ${headingFont}`}>{isArabic ? "التوقيت:" : "Sold Date:"}</span>
                     <span className="font-sans text-ink" dir="ltr">
-                      {activeUnit.soldAt ? new Date(activeUnit.soldAt).toLocaleString() : "—"}
+                      {activeUnit.soldAt ? new Date(activeUnit.soldAt).toLocaleString(isArabic?"ar-EG":"en-GB",{timeZone:"Africa/Cairo"}) : "—"}
                     </span>
                   </div>
                 </div>
@@ -1157,6 +1161,9 @@ export default function DevelopersInventoryClient({
               <label className="block space-y-1">
                 <span className={`text-muted font-semibold ${headingFont}`}>{isArabic ? "اسم المطور (إنجليزي) *" : "Developer Name (English) *"}</span>
                 <input required placeholder="e.g. Mountain View" value={devForm.nameEn} onChange={(e) => setDevForm({ ...devForm, nameEn: e.target.value })} className="w-full px-3 py-2 rounded-xl bg-input border border-line text-ink" />
+              </label>
+              <label>{isArabic?"نسبة عمولة المطور":"Developer commission"} %
+                <input type="number" min="0" max="100" step="0.01" required className="field-input" value={devForm.commissionRate} onChange={e=>setDevForm({...devForm,commissionRate:e.target.value})}/>
               </label>
               <label className="block space-y-1">
                 <span className={`text-muted font-semibold ${headingFont}`}>{isArabic ? "اسم المطور (عربي) *" : "Developer Name (Arabic) *"}</span>

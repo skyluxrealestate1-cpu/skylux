@@ -35,7 +35,7 @@ export async function listDevelopersWithInventory(): Promise<ReDeveloperWithInve
   for (const s of sectors) {
     const sectorUnits = unitsBySector.get(s.id) || [];
     const soldCount = sectorUnits.filter((u) => u.status === "SOLD").length;
-    const availableCount = sectorUnits.length - soldCount;
+    const availableCount = sectorUnits.filter(u=>u.status==="AVAILABLE").length;
     const enriched: ReSectorWithUnits = {
       ...s,
       units: sectorUnits,
@@ -51,7 +51,7 @@ export async function listDevelopersWithInventory(): Promise<ReDeveloperWithInve
     const devSectors = sectorsByDev.get(dev.id) || [];
     const totalUnits = devSectors.reduce((sum, s) => sum + s.units.length, 0);
     const soldCount = devSectors.reduce((sum, s) => sum + s.soldCount, 0);
-    const availableCount = totalUnits - soldCount;
+    const availableCount = devSectors.reduce((n,sector)=>n+sector.availableCount,0);
     return {
       ...dev,
       sectors: devSectors,

@@ -26,8 +26,9 @@ interface LeadsPageProps {
 export default async function AdminLeadsPage({ searchParams }: LeadsPageProps) {
   const session = await getAdminSession();
   if (!session) redirect("/admin/login");
+  if(["HR","FINANCE"].includes(session.user.role))redirect("/admin/dashboard");
 
-  const isSuperAdmin = session.user.role === "SUPER_ADMIN" || session.user.role === "DEV_ADMIN";
+  const isSuperAdmin = ["ADMIN","SUPER_ADMIN","DEV_ADMIN"].includes(session.user.role);
   const params = await searchParams;
   const page = parseInt(params.page || "1", 10);
   const search = params.search || "";

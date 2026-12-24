@@ -31,7 +31,7 @@ export interface BackupSnapshotData {
   recordCounts: Record<string, number>;
   checksum?: string;
   data: {
-    [key:string]:Array<Record<string,unknown>>;
+    [key: string]: Array<Record<string, unknown>>;
     business_requests: Array<Record<string, unknown>>;
     lead_notes: Array<Record<string, unknown>>;
     activity_logs: Array<Record<string, unknown>>;
@@ -44,7 +44,26 @@ export interface BackupSnapshotData {
   };
 }
 
-const operationalTables=["re_developers","re_sectors","re_units","hr_employees","hr_attendance","hr_leave_requests","hr_payroll_runs","hr_payslips","finance_contracts","finance_installments","finance_transactions","finance_commissions","crm_tasks","crm_campaigns","skylux_settings","meta_chat_sessions","contact_messages"];
+const operationalTables = [
+  "re_developers",
+  "re_sectors",
+  "re_units",
+  "hr_employees",
+  "hr_attendance",
+  "hr_leave_requests",
+  "hr_payroll_runs",
+  "hr_payslips",
+  "finance_contracts",
+  "deal_reviews",
+  "finance_installments",
+  "finance_transactions",
+  "finance_commissions",
+  "crm_tasks",
+  "crm_campaigns",
+  "skylux_settings",
+  "meta_chat_sessions",
+  "contact_messages",
+];
 const BACKUP_DIR = path.join(process.cwd(), ".backups");
 
 /**
@@ -65,14 +84,13 @@ export async function executeDatabaseBackup(options: {
   createdByUserId?: string;
   adminName?: string;
 }) {
-  const dir = process.env.VERCEL?"":await ensureBackupDir();
+  const dir = process.env.VERCEL ? "" : await ensureBackupDir();
   const timestampStr = new Date().toISOString().replace(/[:.]/g, "-");
   const filename = `skylux_backup_${options.backupType.toLowerCase()}_${timestampStr}.json`;
-  const filePath = process.env.VERCEL?"private:"+filename:path.join(dir, filename);
+  const filePath = process.env.VERCEL ? "private:" + filename : path.join(dir, filename);
 
   // 1. Fetch data from all core CRM tables
-  const {allLeads,allNotes,allLogs,allNotifications,allOffices,allSettings,allUsers,allAccounts,allVerifications,extended}=await db.transaction(async tx=>{
-  const [
+  const {
     allLeads,
     allNotes,
     allLogs,
@@ -82,27 +100,53 @@ export async function executeDatabaseBackup(options: {
     allUsers,
     allAccounts,
     allVerifications,
-  ] = await Promise.all([
-    tx.select().from(businessRequests),
-    tx.select().from(leadNotes),
-    tx.select().from(activityLogs),
-    tx.select().from(notifications),
-    tx.select().from(offices),
-    tx.select().from(siteSettings),
-    tx.select().from(user),
-    tx.select().from(account),
-    tx.select().from(verification),
-  ]);
+    extended,
+  } = await db.transaction(
+    async (tx) => {
+      const [
+        allLeads,
+        allNotes,
+        allLogs,
+        allNotifications,
+        allOffices,
+        allSettings,
+        allUsers,
+        allAccounts,
+        allVerifications,
+      ] = await Promise.all([
+        tx.select().from(businessRequests),
+        tx.select().from(leadNotes),
+        tx.select().from(activityLogs),
+        tx.select().from(notifications),
+        tx.select().from(offices),
+        tx.select().from(siteSettings),
+        tx.select().from(user),
+        tx.select().from(account),
+        tx.select().from(verification),
+      ]);
 
-  const extended:Record<string,Record<string,unknown>[]>={};
-  for(const table of operationalTables){
-    const result=await tx.execute(sql`SELECT * FROM ${sql.identifier(table)}`);
-    extended[table]=result.rows;
-  }
-  return {allLeads,allNotes,allLogs,allNotifications,allOffices,allSettings,allUsers,allAccounts,allVerifications,extended};
-  },{isolationLevel:"repeatable read",accessMode:"read only"});
+      const extended: Record<string, Record<string, unknown>[]> = {};
+      for (const table of operationalTables) {
+        const result = await tx.execute(sql`SELECT * FROM ${sql.identifier(table)}`);
+        extended[table] = result.rows;
+      }
+      return {
+        allLeads,
+        allNotes,
+        allLogs,
+        allNotifications,
+        allOffices,
+        allSettings,
+        allUsers,
+        allAccounts,
+        allVerifications,
+        extended,
+      };
+    },
+    { isolationLevel: "repeatable read", accessMode: "read only" },
+  );
   const recordCounts: Record<string, number> = {
-    ...Object.fromEntries(Object.entries(extended).map(([name,rows])=>[name,rows.length])),
+    ...Object.fromEntries(Object.entries(extended).map(([name, rows]) => [name, rows.length])),
     business_requests: allLeads.length,
     lead_notes: allNotes.length,
     activity_logs: allLogs.length,
@@ -144,16 +188,24 @@ export async function executeDatabaseBackup(options: {
   snapshot.checksum = checksum;
 
   // 2. Write file to disk
-  if(process.env.VERCEL){
-    const {supabaseAdmin}=await import("@/lib/supabase");
-    const storage=supabaseAdmin.storage;
-    const bucket="skylux-private-backups";
-    let {data}=await storage.getBucket(bucket);
-    if(!data){await storage.createBucket(bucket,{public:false});data=(await storage.getBucket(bucket)).data;}
-    if(!data||data.public)throw new Error("Private backup storage unavailable");
-    const {error}=await storage.from(bucket).upload(filename,Buffer.from(JSON.stringify(snapshot,null,2)),{contentType:"application/json",upsert:false});
-    if(error)throw error;
-  }else await fs.writeFile(filePath,JSON.stringify(snapshot,null,2),{encoding:"utf8",mode:0o600});
+  if (process.env.VERCEL) {
+    const { supabaseAdmin } = await import("@/lib/supabase");
+    const storage = supabaseAdmin.storage;
+    const bucket = "skylux-private-backups";
+    let { data } = await storage.getBucket(bucket);
+    if (!data) {
+      await storage.createBucket(bucket, { public: false });
+      data = (await storage.getBucket(bucket)).data;
+    }
+    if (!data || data.public) throw new Error("Private backup storage unavailable");
+    const { error } = await storage
+      .from(bucket)
+      .upload(filename, Buffer.from(JSON.stringify(snapshot, null, 2)), {
+        contentType: "application/json",
+        upsert: false,
+      });
+    if (error) throw error;
+  } else await fs.writeFile(filePath, JSON.stringify(snapshot, null, 2), { encoding: "utf8", mode: 0o600 });
 
   // 3. Store record in database_backups
   const backupRecord = await createBackupRecord({
@@ -191,8 +243,14 @@ export async function executeDatabaseBackup(options: {
       type: "STATUS_CHANGED",
       actorId: options.createdByUserId || null,
       targetUserIds: [],
-      titleEn: options.backupType === "AUTOMATED_DAILY" ? "Automated Daily Backup Complete" : "Manual Backup Snapshot Created",
-      titleAr: options.backupType === "AUTOMATED_DAILY" ? "اكتمل النسخ الاحتياطي اليومي التلقائي" : "تم إنشاء نقطة استعادة يدوية",
+      titleEn:
+        options.backupType === "AUTOMATED_DAILY"
+          ? "Automated Daily Backup Complete"
+          : "Manual Backup Snapshot Created",
+      titleAr:
+        options.backupType === "AUTOMATED_DAILY"
+          ? "اكتمل النسخ الاحتياطي اليومي التلقائي"
+          : "تم إنشاء نقطة استعادة يدوية",
       messageEn: `${options.adminName || "System"} generated a backup snapshot with ${totalRecords} total records (${recordCounts.business_requests} leads, ${recordCounts.lead_notes} notes).`,
       messageAr: `تم إنشاء نسخة احتياطية تتضمن ${totalRecords} سجلاً إجمالياً (${recordCounts.business_requests} عميلاً، و ${recordCounts.lead_notes} ملاحظة).`,
       link: "/admin/settings?tab=backups",
@@ -220,19 +278,44 @@ export async function executeDatabaseRestore(options: {
   adminName?: string;
 }) {
   const { snapshotData, backupId, restoredByUserId, adminName } = options;
-  const {checksum,...body}=snapshotData;
-  if(!checksum||checksum!==crypto.createHash("sha256").update(JSON.stringify(body,null,2)).digest("hex"))throw new Error("Snapshot checksum mismatch");
-  for(const [key,rows] of Object.entries(snapshotData.data)){
-    if(!Array.isArray(rows)||snapshotData.recordCounts[key]!==rows.length)throw new Error("Invalid snapshot counts");
-    for(const row of rows)for(const [field,value] of Object.entries(row)){
-      if(field.endsWith("At")&&typeof value==="string"&&/^\d{4}-\d{2}-\d{2}T/.test(value))row[field]=new Date(value);
-    }
+  const { checksum, ...body } = snapshotData;
+  if (
+    !checksum ||
+    checksum !==
+      crypto
+        .createHash("sha256")
+        .update(JSON.stringify(body, null, 2))
+        .digest("hex")
+  )
+    throw new Error("Snapshot checksum mismatch");
+  for (const [key, rows] of Object.entries(snapshotData.data)) {
+    if (!Array.isArray(rows) || snapshotData.recordCounts[key] !== rows.length)
+      throw new Error("Invalid snapshot counts");
+    for (const row of rows)
+      for (const [field, value] of Object.entries(row)) {
+        if (field.endsWith("At") && typeof value === "string" && /^\d{4}-\d{2}-\d{2}T/.test(value))
+          row[field] = new Date(value);
+      }
   }
 
   if (!snapshotData.data || !snapshotData.recordCounts) {
     throw new Error("Invalid backup snapshot format: missing table data.");
   }
 
+  const requiredTables = [
+    ...operationalTables,
+    "lead_notes",
+    "notifications",
+    "business_requests",
+    "offices",
+    "site_settings",
+    "activity_logs",
+  ];
+  if (
+    snapshotData.app !== "skylux-real-estate" ||
+    requiredTables.some((t) => !Array.isArray(snapshotData.data[t]))
+  )
+    throw Error("Incomplete backup. Use a matching schema and complete SkyLux snapshot.");
   // 1. Create safety snapshot of CURRENT state before wiping/restoring
   console.log("[executeDatabaseRestore] Taking pre-restore safety snapshot...");
   const safetyBackup = await executeDatabaseBackup({
@@ -246,6 +329,9 @@ export async function executeDatabaseRestore(options: {
   await db.transaction(async (tx) => {
     // Delete in reverse foreign key order
     console.log("[executeDatabaseRestore] Clearing existing operational tables...");
+    // Credentials, sessions and audit history stay in place.
+    for (const name of [...operationalTables].reverse())
+      await tx.execute(sql`DELETE FROM ${sql.identifier(name)}`);
     await tx.delete(leadNotes);
     await tx.delete(notifications);
     // Preserve audit history including actions after this snapshot.
@@ -262,7 +348,9 @@ export async function executeDatabaseRestore(options: {
     // If snapshot contains site settings
     if (snapshotData.data.site_settings && snapshotData.data.site_settings.length > 0) {
       console.log(`[executeDatabaseRestore] Restoring ${snapshotData.data.site_settings.length} site settings...`);
-      await tx.insert(siteSettings).values(snapshotData.data.site_settings as (typeof siteSettings.$inferInsert)[]);
+      await tx
+        .insert(siteSettings)
+        .values(snapshotData.data.site_settings as (typeof siteSettings.$inferInsert)[]);
     }
 
     // If snapshot contains business requests (leads)
@@ -302,19 +390,36 @@ export async function executeDatabaseRestore(options: {
       const chunkSize = 100;
       for (let i = 0; i < snapshotData.data.activity_logs.length; i += chunkSize) {
         const chunk = snapshotData.data.activity_logs.slice(i, i + chunkSize);
-        await tx.insert(activityLogs).values(chunk as (typeof activityLogs.$inferInsert)[]).onConflictDoNothing();
+        await tx
+          .insert(activityLogs)
+          .values(chunk as (typeof activityLogs.$inferInsert)[])
+          .onConflictDoNothing();
       }
     }
 
-    // Reset all PostgreSQL serial sequences to the maximum existing ID
-    console.log("[executeDatabaseRestore] Resetting serial sequences...");
-    await tx.execute(sql`
-      SELECT setval(pg_get_serial_sequence('business_requests', 'id'), COALESCE((SELECT MAX(id) FROM business_requests), 1), true);
-      SELECT setval(pg_get_serial_sequence('lead_notes', 'id'), COALESCE((SELECT MAX(id) FROM lead_notes), 1), true);
-      SELECT setval(pg_get_serial_sequence('notifications', 'id'), COALESCE((SELECT MAX(id) FROM notifications), 1), true);
-      SELECT setval(pg_get_serial_sequence('offices', 'id'), COALESCE((SELECT MAX(id) FROM offices), 1), true);
-      SELECT setval(pg_get_serial_sequence('activity_logs', 'id'), COALESCE((SELECT MAX(id) FROM activity_logs), 1), true);
-    `);
+    for (const name of operationalTables) {
+      const rows = snapshotData.data[name];
+      const table = sql.identifier(name);
+      for (let offset = 0; offset < rows.length; offset += 100) {
+        await tx.execute(
+          sql`INSERT INTO ${table} SELECT * FROM jsonb_populate_recordset(null::${table},${JSON.stringify(rows.slice(offset, offset + 100))}::jsonb)`,
+        );
+      }
+      const count = await tx.execute(sql`SELECT count(*) AS n FROM ${table}`);
+      if (Number(count.rows[0].n) !== rows.length) throw Error("Restore count mismatch: " + name);
+    }
+    for (const name of requiredTables) {
+      const seq = await tx.execute(
+        sql`SELECT pg_get_serial_sequence(${name},'id') AS name WHERE EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name=${name} AND column_name='id')`,
+      );
+      const sequence = seq.rows[0]?.name;
+      if (typeof sequence === "string") {
+        const table = sql.identifier(name);
+        await tx.execute(
+          sql`SELECT setval(${sequence}::regclass,greatest(coalesce(max(id),1),coalesce(pg_sequence_last_value(${sequence}::regclass),1)),true) FROM ${table}`,
+        );
+      }
+    }
   });
 
   // 3. Update backup status in database_backups if backupId provided
@@ -355,10 +460,10 @@ export async function executeDatabaseRestore(options: {
   };
 }
 
-export async function readBackupFile(pathname:string){
- if(!pathname.startsWith("private:"))return fs.readFile(pathname,"utf8");
- const {supabaseAdmin}=await import("@/lib/supabase");
- const {data,error}=await supabaseAdmin.storage.from("skylux-private-backups").download(pathname.slice(8));
- if(error||!data)throw new Error("Backup unavailable");
- return data.text();
+export async function readBackupFile(pathname: string) {
+  if (!pathname.startsWith("private:")) return fs.readFile(pathname, "utf8");
+  const { supabaseAdmin } = await import("@/lib/supabase");
+  const { data, error } = await supabaseAdmin.storage.from("skylux-private-backups").download(pathname.slice(8));
+  if (error || !data) throw new Error("Backup unavailable");
+  return data.text();
 }

@@ -92,6 +92,11 @@ export default function ReportExport({
     doc.head.append(style);
 
     const origin = window.location.origin;
+    const escapeText=(value:string)=>{
+      const span=doc.createElement("span");
+      span.textContent=value;
+      return span.innerHTML;
+    };
     const headerDiv = doc.createElement("div");
     headerDiv.className = "hdr";
     headerDiv.innerHTML = `
@@ -99,12 +104,12 @@ export default function ReportExport({
         <img class="logo-img" src="${origin}/logo.png" alt="SkyLux" onerror="this.style.display='none'" />
         <div class="crest">SL</div>
         <div>
-          <p class="brand-title">SkyLux Properties — ${title}</p>
+          <p class="brand-title">SkyLux Properties — ${escapeText(title)}</p>
           <p class="brand-sub">${ar ? "تقرير رسمي مستخرج من نظام SkyLux CRM" : "Official SkyLux CRM Report"}</p>
         </div>
       </div>
       <div class="meta">
-        <div><strong>${ar ? "الفترة / الفلتر:" : "Period / Filter:"}</strong> ${activePeriod}</div>
+        <div><strong>${ar ? "الفترة / الفلتر:" : "Period / Filter:"}</strong> ${escapeText(activePeriod)}</div>
         <div><strong>${ar ? "تاريخ الإصدار (القاهرة):" : "Issued (Cairo):"}</strong> ${issueDate}</div>
         <div><strong>${ar ? "عدد السجلات:" : "Total Records:"}</strong> ${rows.length}</div>
       </div>

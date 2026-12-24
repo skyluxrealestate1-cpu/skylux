@@ -69,9 +69,9 @@ export async function sendMessengerText(
     }
 
     return { success: true, messageId: data.message_id };
-  } catch (err: any) {
+  } catch (err) {
     console.error("[Meta Messenger] Network error sending text:", err);
-    return { success: false, error: err?.message || "Network error" };
+    return { success: false, error: err instanceof Error?err.message:"Network error" };
   }
 }
 
@@ -123,7 +123,7 @@ export async function sendMessengerQuickReplies(
     }
 
     return { success: true, messageId: data.message_id };
-  } catch (err: any) {
+  } catch (err) {
     console.error("[Meta Messenger] Error sending quick replies:", err);
     return await sendMessengerText(recipientId, text);
   }

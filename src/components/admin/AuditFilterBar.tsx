@@ -30,9 +30,8 @@ export default function AuditFilterBar({
   const [searchTerm, setSearchTerm] = useState(currentSearch);
   const isFirstMount = useRef(true);
 
-  useEffect(() => {
-    setSearchTerm(currentSearch);
-  }, [currentSearch]);
+  const [lastSearch,setLastSearch]=useState(currentSearch);
+  if(lastSearch!==currentSearch){setLastSearch(currentSearch);setSearchTerm(currentSearch)}
 
   // Live debounced search
   useEffect(() => {

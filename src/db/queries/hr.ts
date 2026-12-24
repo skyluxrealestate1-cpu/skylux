@@ -7,7 +7,7 @@ import {
   hrPayslips,
   financeCommissions,
 } from "@/db/schema";
-import { and, desc, eq, or } from "drizzle-orm";
+import { and, desc, eq, or, gte, lte, inArray } from "drizzle-orm";
 
 export function getCairoTodayString(): string {
   return new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Cairo" }).format(new Date());
@@ -38,8 +38,8 @@ export interface MyTodayAttendanceStatus {
   employeeId: number | null;
   employeeCode: string | null;
   todayDate: string;
-  activeShift: (typeof hrAttendance.$inferSelect) | null;
-  latestShiftToday: (typeof hrAttendance.$inferSelect) | null;
+  activeShift: typeof hrAttendance.$inferSelect | null;
+  latestShiftToday: typeof hrAttendance.$inferSelect | null;
   totalHoursToday: number;
 }
 
@@ -75,7 +75,7 @@ export interface HrDashboardData {
 
 export async function getMyTodayAttendanceStatus(
   userId: string,
-  userEmail: string
+  userEmail: string,
 ): Promise<MyTodayAttendanceStatus> {
   const todayDate = getCairoTodayString();
   try {
@@ -127,25 +127,77 @@ export async function getMyTodayAttendanceStatus(
   }
 }
 
-export async function getHrDashboardData(): Promise<HrDashboardData> {
-  const [employees, rawAttendance, rawLeaves, payrollRuns, rawPayslips, commissions] =
-    await Promise.all([
-      db.select().from(hrEmployees).orderBy(desc(hrEmployees.createdAt)),
-      db.select().from(hrAttendance).orderBy(desc(hrAttendance.date), desc(hrAttendance.id)),
-      db.select().from(hrLeaveRequests).orderBy(desc(hrLeaveRequests.createdAt)),
-      db.select().from(hrPayrollRuns).orderBy(desc(hrPayrollRuns.periodMonth)),
-      db.select().from(hrPayslips).orderBy(desc(hrPayslips.createdAt)),
-      db.select().from(financeCommissions).where(eq(financeCommissions.status, "APPROVED")),
-    ]);
+export async function getHrDashboardData(
+  from = "",
+  to = "",
+  scope: number[] | null = null,
+): Promise<HrDashboardData> {
+  const today = getCairoTodayString();
+
+  const includeToday = (!from || from <= today) && (!to || to >= today);
+  const ids = scope ?? [];
+  const [employees, rawAttendance, rawLeaves, payrollRuns, rawPayslips, commissions] = await Promise.all([
+    db
+      .select()
+      .from(hrEmployees)
+      .where(scope ? inArray(hrEmployees.id, ids) : undefined)
+      .orderBy(desc(hrEmployees.createdAt)),
+    db
+      .select()
+      .from(hrAttendance)
+      .where(
+        and(
+          scope ? inArray(hrAttendance.employeeId, ids) : undefined,
+          from ? gte(hrAttendance.date, from) : undefined,
+          to ? lte(hrAttendance.date, to) : undefined,
+        ),
+      )
+      .orderBy(desc(hrAttendance.date), desc(hrAttendance.id)),
+    db
+      .select()
+      .from(hrLeaveRequests)
+      .where(
+        and(
+          scope ? inArray(hrLeaveRequests.employeeId, ids) : undefined,
+          from ? gte(hrLeaveRequests.endDate, from) : undefined,
+          to ? lte(hrLeaveRequests.startDate, to) : undefined,
+        ),
+      )
+      .orderBy(desc(hrLeaveRequests.createdAt)),
+    db
+      .select()
+      .from(hrPayrollRuns)
+      .where(
+        and(
+          from ? gte(hrPayrollRuns.periodMonth, from.slice(0, 7)) : undefined,
+          to ? lte(hrPayrollRuns.periodMonth, to.slice(0, 7)) : undefined,
+        ),
+      )
+      .orderBy(desc(hrPayrollRuns.periodMonth)),
+    db
+      .select()
+      .from(hrPayslips)
+      .where(
+        and(
+          scope ? inArray(hrPayslips.employeeId, ids) : undefined,
+          from ? gte(hrPayslips.periodMonth, from.slice(0, 7)) : undefined,
+          to ? lte(hrPayslips.periodMonth, to.slice(0, 7)) : undefined,
+        ),
+      )
+      .orderBy(desc(hrPayslips.createdAt)),
+    db.select().from(financeCommissions).where(eq(financeCommissions.status, "APPROVED")),
+  ]);
 
   const empMap = new Map(employees.map((e) => [e.id, e]));
 
-  const cutoff=getCairoTodayString();
+  const cutoff = getCairoTodayString();
   const attendance: HrAttendanceRecord[] = rawAttendance.map((a) => {
     const emp = empMap.get(a.employeeId);
     return {
       ...a,
-      ...(a.date<cutoff && a.checkIn&&!a.checkOut&&a.status!=="ABSENT"?{status:"INCOMPLETE_CHECKOUT",hoursWorked:"0.00"}:{}),
+      ...(a.date < cutoff && a.checkIn && !a.checkOut && a.status !== "ABSENT"
+        ? { status: "INCOMPLETE_CHECKOUT", hoursWorked: "0.00" }
+        : {}),
       employeeName: emp?.fullName || "Unknown Staff",
       employeeCode: emp?.employeeCode || "—",
       department: emp?.department || "OPERATIONS",
@@ -183,16 +235,22 @@ export async function getHrDashboardData(): Promise<HrDashboardData> {
       parseFloat(e.baseSalary || "0") +
       parseFloat(e.housingAllowance || "0") +
       parseFloat(e.transportAllowance || "0"),
-    0
+    0,
   );
 
   const approvedPendingCommissions = commissions.reduce(
     (sum, c) => sum + parseFloat(c.commissionAmount || "0"),
-    0
+    0,
   );
 
   const todayDate = getCairoTodayString();
-  const todayAttendanceRows = attendance.filter((a) => a.date === todayDate);
+  const todayAttendanceRows = includeToday
+    ? attendance.filter((a) => a.date === todayDate)
+    : await db
+        .select()
+        .from(hrAttendance)
+        .where(and(eq(hrAttendance.date, today), scope ? inArray(hrAttendance.employeeId, ids) : undefined))
+        .orderBy(desc(hrAttendance.id));
 
   const liveTodayRoster: LiveTodayRosterItem[] = activeEmployees.map((emp) => {
     const empTodayRows = todayAttendanceRows.filter((a) => a.employeeId === emp.id);
@@ -213,7 +271,9 @@ export async function getHrDashboardData(): Promise<HrDashboardData> {
       jobTitle: emp.jobTitle,
       department: emp.department,
       clockStatus,
-      todayRecord: latestRow,
+      todayRecord: latestRow
+        ? { ...latestRow, employeeName: emp.fullName, employeeCode: emp.employeeCode, department: emp.department }
+        : null,
     };
   });
 
@@ -223,8 +283,7 @@ export async function getHrDashboardData(): Promise<HrDashboardData> {
   const onSiteOrPresentToday = targetDate
     ? attendance.filter(
         (a) =>
-          a.date === targetDate &&
-          (a.status === "PRESENT" || a.status === "SITE_VISIT" || a.status === "LATE")
+          a.date === targetDate && (a.status === "PRESENT" || a.status === "SITE_VISIT" || a.status === "LATE"),
       ).length
     : 0;
 
@@ -266,7 +325,7 @@ export interface SalesAgentPersonalSummary {
 
 export async function getSalesAgentPersonalSummary(
   userId: string,
-  userEmail: string
+  userEmail: string,
 ): Promise<SalesAgentPersonalSummary> {
   const todayDate = getCairoTodayString();
   try {

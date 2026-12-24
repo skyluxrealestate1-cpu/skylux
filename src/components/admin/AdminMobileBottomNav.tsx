@@ -24,15 +24,14 @@ export default function AdminMobileBottomNav({
 }: AdminMobileBottomNavProps) {
   const pathname = usePathname();
   const router = useRouter();
-  const [moreOpen, setMoreOpen] = useState(false);
+  const [morePath,setMorePath]=useState<string|null>(null);
+  const moreOpen=morePath!==null&&morePath===pathname;
   const { language } = useLanguage();
   const { theme, setTheme } = useTheme();
   const isAr = language === "ar";
   const { coreMenu, extraModules } = adminNavigation(userRole, permissions);
 
-  useEffect(() => {
-    setMoreOpen(false);
-  }, [pathname]);
+  if(morePath!==null && morePath!==pathname)setMorePath(null);
 
   const handleLogout = async () => {
     try {
@@ -79,7 +78,7 @@ export default function AdminMobileBottomNav({
 
         <button
           type="button"
-          onClick={() => setMoreOpen(true)}
+          onClick={() => setMorePath(pathname)}
           className="flex flex-col items-center justify-center py-1 px-2.5 rounded-xl text-[#9AA6C0]"
         >
           <Menu size={18} />
@@ -92,7 +91,7 @@ export default function AdminMobileBottomNav({
           data-theme-isolated="dark"
           className="md:hidden fixed inset-0 z-50 flex flex-col justify-end bg-black/70 backdrop-blur-sm"
         >
-          <div className="flex-1" onClick={() => setMoreOpen(false)} />
+          <div className="flex-1" onClick={() => setMorePath(null)} />
           <div className="w-full bg-[#0B1428] text-white border-t border-[#D4AF37]/30 rounded-t-3xl p-5 space-y-4 max-h-[82vh] overflow-y-auto">
             <div className="flex items-center justify-between border-b border-white/10 pb-3">
               <div>

@@ -5,6 +5,7 @@ import { db } from "@/db";
 import {
   financeContracts,
   reUnits,
+  reDevelopers,
   hrEmployees,
   financeInstallments,
   financeCommissions,
@@ -16,7 +17,11 @@ import { getAdminSession } from "@/lib/auth/permissions";
 
 async function requireFinanceSession() {
   const session = await getAdminSession();
-  if (!session || !["ADMIN", "SUPER_ADMIN", "DEV_ADMIN", "FINANCE"].includes(session.user.role))
+  if (
+    !session ||
+    session.isDeactivated ||
+    !["ADMIN", "SUPER_ADMIN", "DEV_ADMIN", "FINANCE"].includes(session.user.role)
+  )
     throw new Error("Unauthorized");
   return session;
 }
@@ -39,9 +44,6 @@ export async function createPropertyContractAction(input: {
     const session = await requireFinanceSession();
     const unitPrice = Number(input.unitPrice || 0);
     const downPayment = Number(input.downPayment || 0);
-    const commissionRate=Number(input.commissionRate);
-    if(!Number.isFinite(commissionRate)||commissionRate<0||commissionRate>100)throw Error("Invalid commission rate");
-    const commissionAmount = Math.round((unitPrice * commissionRate) / 100);
     const contractNo = `CNT-${Date.now()}`;
 
     if (
@@ -65,6 +67,11 @@ export async function createPropertyContractAction(input: {
         .for("update");
       if (!unit || unit.status !== "AVAILABLE") throw new Error("Select an available inventory unit");
       if (Number(unit.price) !== unitPrice) throw new Error("Use the approved inventory price");
+      const [developer] = await tx.select().from(reDevelopers).where(eq(reDevelopers.id, unit.developerId));
+      const commissionRate = Number(developer?.commissionRate);
+      if (!Number.isFinite(commissionRate) || commissionRate < 0 || commissionRate > 100)
+        throw Error("Invalid developer commission rate");
+      const commissionAmount = Math.round((unitPrice * commissionRate) / 100);
       const [employee] = input.brokerId
         ? await tx.select().from(hrEmployees).where(eq(hrEmployees.id, input.brokerId))
         : [];
@@ -207,57 +214,58 @@ export async function createPropertyContractAction(input: {
 export async function recordInstallmentPaymentAction(installmentId: number) {
   try {
     const session = await requireFinanceSession();
-    const result=await db.transaction(async tx=>{
-    const [inst] = await tx
-      .select()
-      .from(financeInstallments)
-      .where(eq(financeInstallments.id, installmentId))
-      .limit(1).for("update");
+    const result = await db.transaction(async (tx) => {
+      const [inst] = await tx
+        .select()
+        .from(financeInstallments)
+        .where(eq(financeInstallments.id, installmentId))
+        .limit(1)
+        .for("update");
 
-    if (!inst) return { success: false, error: "Installment not found" };
-    if (inst.status === "PAID") return { success: true };
+      if (!inst) return { success: false, error: "Installment not found" };
+      if (inst.status === "PAID") return { success: true };
 
-    const [contract] = await tx
-      .select()
-      .from(financeContracts)
-      .where(eq(financeContracts.id, inst.contractId))
-      .limit(1);
+      const [contract] = await tx
+        .select()
+        .from(financeContracts)
+        .where(eq(financeContracts.id, inst.contractId))
+        .limit(1);
 
-    if(!contract||contract.status==="CANCELLED")throw Error("Inactive contract");
-    await tx
-      .update(financeInstallments)
-      .set({
-        status: "PAID",
-        pdcStatus: inst.paymentMethod === "PDC_CHEQUE" ? "CLEARED" : "NA",
-        paidAmount: inst.amount,
-        paidAt: new Date(),
-      })
-      .where(eq(financeInstallments.id, installmentId));
+      if (!contract || contract.status === "CANCELLED") throw Error("Inactive contract");
+      await tx
+        .update(financeInstallments)
+        .set({
+          status: "PAID",
+          pdcStatus: inst.paymentMethod === "PDC_CHEQUE" ? "CLEARED" : "NA",
+          paidAmount: inst.amount,
+          paidAt: new Date(),
+        })
+        .where(eq(financeInstallments.id, installmentId));
 
-    // Post developer collection separately from company revenue
-    await tx.insert(financeTransactions).values({
-      referenceNo: `TXN-INST-${inst.id}-${Date.now().toString().slice(-3)}`,
-      type: "INCOME",
-      category: "INSTALLMENT_COLLECTION",
-      projectTag: contract?.projectName || "Real Estate Portfolio",
-      unitTag: contract?.unitCode || "Unit",
-      description: `${inst.title} collected — ${contract?.clientName || "Client"} (${contract?.contractNo || ""})`,
-      amount: inst.amount,
-      paymentMethod: inst.paymentMethod,
-      status: "CLEARED",
-      transactionDate: new Date().toISOString().split("T")[0],
-      createdBy: session.user.name,
+      // Post developer collection separately from company revenue
+      await tx.insert(financeTransactions).values({
+        referenceNo: `TXN-INST-${inst.id}-${Date.now().toString().slice(-3)}`,
+        type: "INCOME",
+        category: "INSTALLMENT_COLLECTION",
+        projectTag: contract?.projectName || "Real Estate Portfolio",
+        unitTag: contract?.unitCode || "Unit",
+        description: `${inst.title} collected — ${contract?.clientName || "Client"} (${contract?.contractNo || ""})`,
+        amount: inst.amount,
+        paymentMethod: inst.paymentMethod,
+        status: "CLEARED",
+        transactionDate: new Date().toISOString().split("T")[0],
+        createdBy: session.user.name,
+      });
+
+      await tx.insert(activityLogs).values({
+        adminId: session.user.id,
+        action: "finance.installment_paid",
+        metadata: { installmentId, amount: inst.amount, contractNo: contract?.contractNo },
+      });
+
+      return { success: true };
     });
-
-    await tx.insert(activityLogs).values({
-      adminId: session.user.id,
-      action: "finance.installment_paid",
-      metadata: { installmentId, amount: inst.amount, contractNo: contract?.contractNo },
-    });
-
-    return {success:true};
-    });
-    if(!result.success)return {success:false,error:"Payment not recorded"};
+    if (!result.success) return { success: false, error: "Payment not recorded" };
     revalidatePath("/admin/finance-installments");
     return { success: true };
   } catch (err: unknown) {
@@ -327,7 +335,7 @@ export async function createLedgerTransactionAction(input: {
   transactionDate: string;
 }) {
   try {
-    if(!Number.isFinite(input.amount)||input.amount<=0)throw Error("Positive amount required");
+    if (!Number.isFinite(input.amount) || input.amount <= 0) throw Error("Positive amount required");
     const session = await requireFinanceSession();
     const refNo = `TXN-${input.type === "INCOME" ? "IN" : "EX"}-${Date.now().toString().slice(-5)}`;
 

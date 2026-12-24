@@ -23,6 +23,7 @@ import { logActivity } from "@/db/queries/activity";
 import { consultAiEngine } from "./ai-consultant";
 
 export interface ChatSessionData {
+  whatsapp?:string;
   name?: string;
   companyName?: string;
   service?: string;
@@ -183,7 +184,7 @@ async function finalizeLeadInCrm({
       ? "lead.created_from_whatsapp"
       : channel === "FACEBOOK"
       ? "lead.created_from_facebook"
-      : "lead.created_from_instagram") as any,
+      : "lead.created_from_instagram"),
     metadata: {
       phone: formattedPhone,
       requestId,
@@ -310,7 +311,7 @@ export async function handleWhatsAppMessage(
       collected.service = currentLead.services[0];
     }
     if (!collected.preferredContact && currentLead.preferredContact) {
-      collected.preferredContact = currentLead.preferredContact as any;
+      collected.preferredContact = currentLead.preferredContact==="Phone"?"Phone":currentLead.preferredContact==="WhatsApp"?"WhatsApp":undefined;
     }
   }
 
@@ -421,7 +422,7 @@ export async function handleWhatsAppMessage(
           session.leadId = finalized.id;
         }
       } else if (session.leadId) {
-        const updatePayload: any = {};
+        const updatePayload: Partial<typeof businessRequests.$inferInsert> = {};
         if (extractedName) updatePayload.name = extractedName;
         if (companyName) updatePayload.companyName = companyName;
         if (service) updatePayload.services = [service];
@@ -730,7 +731,7 @@ export async function handleSocialMessage(
     session = newSession;
   }
 
-  const collected: any = { ...(session.collectedData || {}) };
+  const collected: ChatSessionData = { ...(session.collectedData as ChatSessionData || {}) };
 
   // Fetch current lead record from CRM to provide rich context (e.g. requestId, company)
   const currentLead = session.leadId ? await getBusinessRequestById(session.leadId) : null;
@@ -750,7 +751,7 @@ export async function handleSocialMessage(
       collected.service = currentLead.services[0];
     }
     if (!collected.preferredContact && currentLead.preferredContact) {
-      collected.preferredContact = currentLead.preferredContact as any;
+      collected.preferredContact = currentLead.preferredContact==="Phone"?"Phone":currentLead.preferredContact==="WhatsApp"?"WhatsApp":undefined;
     }
   }
 
@@ -884,7 +885,7 @@ export async function handleSocialMessage(
           session.leadId = finalized.id;
         }
       } else if (session.leadId) {
-        const updatePayload: any = {};
+        const updatePayload: Partial<typeof businessRequests.$inferInsert> = {};
         if (extractedName) updatePayload.name = extractedName;
         if (extractedPhone) {
           updatePayload.phone = extractedPhone;
@@ -1075,6 +1076,11 @@ export async function handleSocialMessage(
       collected.service = matchedService;
 
       const clientName = collected.name || profileName || "عميل كريم";
+      if(!collected.phone){
+        await db.update(metaChatSessions).set({currentStep:"PHONE"}).where(eq(metaChatSessions.id,session.id));
+        await sendMessengerText(senderId,"من فضلك اكتب رقم الهاتف أو واتساب.");
+        return;
+      }
       const finalized = await finalizeLeadInCrm({
         channel,
         phone: collected.phone,

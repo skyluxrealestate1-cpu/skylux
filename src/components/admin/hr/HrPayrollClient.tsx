@@ -51,20 +51,25 @@ const DEPT_LABELS: Record<string, { en: string; ar: string }> = {
 };
 
 export default function HrPayrollClient({
-  role,data: source,
+  role,data: source,from,to,employee,usedDays,
   isManager = true,
 }: {
-  role:string;data: HrDashboardData;
+  role:string;data: HrDashboardData;from:string;to:string;employee:string;usedDays:Record<string,number>;
   isManager?: boolean;
 }) {
   const { language } = useLanguage();
   const isArabic = language === "ar";
   const router = useRouter();
-  const [from,setFrom]=useState("");
-  const [to,setTo]=useState("");
-  const [employee,setEmployee]=useState("");
+  function filterDates(start:string,end:string,id=employee){
+    const query=new URLSearchParams();
+    if(start)query.set("from",start);
+    if(end)query.set("to",end);
+    if(id)query.set("employee",id);
+
+    router.replace("/admin/hr-payroll?"+query.toString(),{scroll:false});
+  }
   const matches=(id:number)=>!employee||String(id)===employee;
-  const period=(from||"…")+" — "+(to||"…");
+  const period=[from||to?(from||"…")+" — "+(to||"…"):(isArabic?"كل الفترات":"All dates"),source.employees.find(e=>String(e.id)===employee)?.fullName].filter(Boolean).join(" · ");
   const data={...source,
     attendance:source.attendance.filter(a=>matches(a.employeeId)&&(!from||a.date>=from)&&(!to||a.date<=to)),
     leaves:source.leaves.filter(l=>matches(l.employeeId)&&(!from||l.endDate>=from)&&(!to||l.startDate<=to)),
@@ -81,7 +86,7 @@ export default function HrPayrollClient({
   const [activeTab, setActiveTab] = useState<"directory" | "attendance" | "leaves" | "payroll">(role==="FINANCE"?"payroll":"attendance");
   const [searchQuery, setSearchQuery] = useState("");
   const [attSearch, setAttSearch] = useState("");
-  const [attDateFilter, setAttDateFilter] = useState<string>("ALL");
+  const attDateFilter=from===source.todayDate&&to===from?"TODAY":"ALL";
   const [attStatusFilter, setAttStatusFilter] = useState<string>("ALL");
   const [selectedPayslip, setSelectedPayslip] = useState<HrPayslipRecord | null>(null);
   const [selectedRunId, setSelectedRunId] = useState<number | null>(data.payrollRuns[0]?.id ?? null);
@@ -266,10 +271,10 @@ export default function HrPayrollClient({
     <div className="flex flex-col gap-6">
       {activeTab!=="directory"&&<>
         <div className="flex flex-wrap items-center gap-3">
-          <label>{isArabic?"من":"From"} <input type="date" max={to} value={from} onChange={e=>setFrom(e.target.value)}/></label>
-          <label>{isArabic?"إلى":"To"} <input type="date" min={from} value={to} onChange={e=>setTo(e.target.value)}/></label>
-          <select className="bg-surface" value={employee} onChange={e=>setEmployee(e.target.value)}><option value="">{isArabic?"كل الموظفين":"All staff"}</option>{source.employees.map(e=><option key={e.id} value={e.id}>{e.fullName}</option>)}</select>
-          {[1,7,30,0].map(n=><button className="border rounded p-2" key={n} onClick={()=>{setAttDateFilter("ALL");setFrom(n?new Date(Date.parse(source.todayDate)-(n-1)*86400000).toISOString().slice(0,10):"");setTo(n?source.todayDate:"")}}>{n?(n+(isArabic?" يوم":"d")):(isArabic?"الكل":"All")}</button>)}
+          <label>{isArabic?"من":"From"} <input type="date" max={to} value={from} onChange={e=>filterDates(e.target.value,to)}/></label>
+          <label>{isArabic?"إلى":"To"} <input type="date" min={from} value={to} onChange={e=>filterDates(from,e.target.value)}/></label>
+          <select className="bg-surface" value={employee} onChange={e=>filterDates(from,to,e.target.value)}><option value="">{isArabic?"كل الموظفين":"All staff"}</option>{source.employees.map(e=><option key={e.id} value={e.id}>{e.fullName}</option>)}</select>
+          {[1,7,30,0].map(n=><button className="border rounded p-2" key={n} onClick={()=>{filterDates(n?new Date(Date.parse(source.todayDate)-(n-1)*86400000).toISOString().slice(0,10):"",n?source.todayDate:"")}}>{n?(n+(isArabic?" يوم":"d")):(isArabic?"الكل":"All")}</button>)}
         </div>
         {from&&to&&from>to&&<p role="alert">Invalid dates / فترة غير صالحة</p>}
         <details><summary>{isArabic?"ملخص الموظفين":"Employee summary"}</summary>
@@ -279,7 +284,7 @@ export default function HrPayrollClient({
       </>}
       {activeTab==="directory"&&isManager&&<details><summary>{isArabic?"الأهداف ورصيد الإجازات وخصومات التأخير":"Targets, annual leave and late deductions"}</summary>
         {source.employees.map(e=>{
-          const used=source.leaves.filter(l=>l.employeeId===e.id&&l.status==="APPROVED"&&l.leaveType==="ANNUAL"&&l.startDate.slice(0,4)===source.todayDate.slice(0,4)).reduce((n,l)=>n+l.daysCount,0);
+          const used=usedDays[e.id]||0;
           return <form key={e.id} className="flex flex-wrap gap-3 items-end border-b py-3 text-xs" onSubmit={async ev=>{
             ev.preventDefault();const form=new FormData(ev.currentTarget);
             const val=(k:string)=>form.get(k)?Number(form.get(k)):null;
@@ -758,7 +763,7 @@ export default function HrPayrollClient({
                 <div className="flex items-center gap-1 p-1 rounded-lg bg-surface border border-line">
                   <button
                     type="button"
-                    onClick={() => setAttDateFilter("TODAY")}
+                    onClick={() => filterDates(source.todayDate,source.todayDate)}
                     className={`px-2.5 py-1 rounded text-[11px] font-bold cursor-pointer ${headingFont} ${
                       attDateFilter === "TODAY" ? "bg-[#D4AF37] hover:bg-[#DEC164] text-[#0B1428]" : "text-muted hover:text-ink"
                     }`}
@@ -767,7 +772,7 @@ export default function HrPayrollClient({
                   </button>
                   <button
                     type="button"
-                    onClick={() => setAttDateFilter("ALL")}
+                    onClick={() => filterDates("","")}
                     className={`px-2.5 py-1 rounded text-[11px] font-bold cursor-pointer ${headingFont} ${
                       attDateFilter === "ALL" ? "bg-[#D4AF37] hover:bg-[#DEC164] text-[#0B1428]" : "text-muted hover:text-ink"
                     }`}

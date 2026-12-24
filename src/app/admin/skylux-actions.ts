@@ -5,6 +5,7 @@
 // Server-enforced 6-role RBAC, sequential stage gates (Bug #9),
 // unit locking (Bug #3), real unit prices (Bug #4), Cairo time (Bug #14/#16)
 // ============================================================
+import {cancelLockedDeal,supersede} from "@/lib/review-transaction";
 import { db } from "@/db";
 import {
   businessRequests,
@@ -781,31 +782,34 @@ export async function moveLeadStageAction(payload: {
     const [devRow] = devId
       ? await db.select().from(reDevelopers).where(eq(reDevelopers.id, devId)).limit(1)
       : [undefined];
-    const commissionRate = Number(existingDeal?.commissionRate || devRow?.commissionRate || 2.5);
+    const rate=existingDeal?.commissionRate ?? devRow?.commissionRate;
+    const commissionRate=Number(rate);
+    if(isDealStage && (rate==null || !Number.isFinite(commissionRate) || commissionRate<0 || commissionRate>100))
+      throw Error("Set the developer commission rate first / حدد نسبة عمولة المطور أولاً");
     const unitListPrice = unitRow ? Number(unitRow.price) : Number(existingDeal?.unitPrice || 0);
     const contractPrice =
       target === "CONTRACT_SIGNED"
-        ? Number(payload.finalPrice || unitListPrice)
+        ? Number(payload.finalPrice ?? existingDeal?.unitPrice ?? unitListPrice)
         : Number(existingDeal?.unitPrice || unitListPrice);
     if (
       isDealStage &&
       contractPrice !== unitListPrice &&
       contractPrice !== Number(existingDeal?.unitPrice) &&
-      (lead.assignedTo === actor.id || !["ADMIN", "MANAGER"].includes(normalizeSkyLuxRole(actor.role)))
+      (lead.assignedTo === actor.id || existingDeal?.agentUserId===actor.id || !["ADMIN", "MANAGER"].includes(normalizeSkyLuxRole(actor.role)))
     )
       throw new Error("Manager approval required for discounts");
     const computedCommission = Math.round((contractPrice * commissionRate) / 100);
     const agentShare =
       payload.agentSharePercent !== undefined
         ? payload.agentSharePercent
-        : Number(existingDeal?.agentSharePercent || settings.defaultAgentSharePercent || 40);
+        : Number(existingDeal?.agentSharePercent ?? settings.defaultAgentSharePercent);
 
     if (
       isDealStage &&
       payload.agentSharePercent !== undefined &&
       payload.agentSharePercent !== Number(existingDeal?.agentSharePercent ?? settings.defaultAgentSharePercent)
     ) {
-      if (lead.assignedTo === actor.id || !["ADMIN", "MANAGER"].includes(normalizeSkyLuxRole(actor.role)))
+      if (lead.assignedTo === actor.id || existingDeal?.agentUserId===actor.id || !["ADMIN", "MANAGER"].includes(normalizeSkyLuxRole(actor.role)))
         throw new Error("Commission split requires independent manager approval");
     }
     if (
@@ -861,7 +865,7 @@ export async function moveLeadStageAction(payload: {
     else if (target === "SITE_VISIT_BOOKED" && siteVisitDate)
       nextStepText = `Visit ${formatCairoShortDay(siteVisitDate)} ${formatCairoTime(siteVisitDate)}`;
 
-    if (target === "LOST" && existingDeal && !["ADMIN", "MANAGER"].includes(normalizeSkyLuxRole(actor.role)))
+    if (target === "LOST" && existingDeal && (existingDeal.agentUserId===actor.id || !["ADMIN", "MANAGER"].includes(normalizeSkyLuxRole(actor.role))))
       throw new Error("Manager approval required to cancel a deal");
     if (existingDeal?.dealStage === "COMMISSION_COLLECTED")
       throw new Error("Closed commission requires financial review");
@@ -885,6 +889,11 @@ export async function moveLeadStageAction(payload: {
         current.updatedAt.getTime() !== lead.updatedAt.getTime()
       ) {
         throw new Error("Lead changed. Refresh and retry.");
+      }
+      if(existingDeal && (isDealStage || target==="LOST")){
+        const [current]=await tx.select().from(financeContracts).where(eq(financeContracts.id,existingDeal.id)).for("update");
+        if(!current || current.unitPrice!==existingDeal.unitPrice || current.dealStage!==existingDeal.dealStage || current.status==="CANCELLED")throw Error("Deal changed. Refresh and retry.");
+        await supersede(tx,current.id);
       }
       if (unitRow) {
         const [locked] = await tx.select().from(reUnits).where(eq(reUnits.id, unitRow.id)).for("update");
@@ -1288,6 +1297,7 @@ export async function updateUnitPriceOrStatusAction(payload: {
     const [unit] = await db.select().from(reUnits).where(eq(reUnits.id, payload.unitId)).limit(1);
     if (!unit) return { success: false, error: "Unit not found." };
 
+    if(!Number.isFinite(payload.price)||payload.price<=0||!["AVAILABLE","RESERVED","SOLD"].includes(payload.status)||unit.status==="HELD")throw Error("Check unit status and price");
     // Price edits are ADMIN-only (Section 3) and always audited
     if (Number(payload.price) !== Number(unit.price) && normalizeSkyLuxRole(actor.role) !== "ADMIN") {
       return { success: false, error: "Only the General Admin can change unit prices." };
@@ -1595,45 +1605,10 @@ export async function cancelSkyLuxDealAction(payload: { dealId: number; reason: 
     if(deal.agentUserId===actor.id)throw Error("A different manager must approve cancellation");
 
     await db.transaction(async (tx) => {
-      const [cancelled] = await tx
-        .update(financeContracts)
-        .set({
-          dealStage: "CANCELLED",
-          status: "CANCELLED",
-          cancelReason: payload.reason.trim(),
-        })
-        .where(and(eq(financeContracts.id, deal.id), ne(financeContracts.status, "CANCELLED")))
-        .returning();
-      if (!cancelled) throw new Error("Already cancelled");
-
-      // Free unit back to AVAILABLE (PDF Page 15 Button 5!)
-      if (deal.unitId) {
-        await tx
-          .update(reUnits)
-          .set({
-            status: "AVAILABLE",
-            buyerName: null,
-            reservedForLeadId: null,
-            soldByUserId: null,
-            soldByName: null,
-            soldAt: null,
-            updatedAt: new Date(),
-          })
-          .where(eq(reUnits.id, deal.unitId));
-      }
-
-      if (deal.leadId) {
-        await tx
-          .update(businessRequests)
-          .set({
-            status: "LOST",
-            followUpAt: null,
-            lostReason: payload.reason.trim(),
-            nextStep: `Deal cancelled · ${payload.reason.trim()}`,
-            updatedAt: new Date(),
-          })
-          .where(eq(businessRequests.id, deal.leadId));
-      }
+      const [locked]=await tx.select().from(financeContracts).where(eq(financeContracts.id,deal.id)).for("update");
+      if(!locked || locked.agentUserId!==deal.agentUserId || locked.dealStage!==deal.dealStage)throw Error("Deal changed");
+      await cancelLockedDeal(tx,locked,payload.reason.trim());
+      await supersede(tx,deal.id);
     });
     await logActivity({
       adminId: actor.id,
@@ -1905,9 +1880,11 @@ export async function updateSkyLuxSettingsAction(payload: {
 }): Promise<ActionResult> {
   try {
     const { user: actor } = await requireAuth();
-    if (actor.role !== "SUPER_ADMIN" && actor.role !== "DEV_ADMIN") {
-      return { success: false, error: "Managers only." };
-    }
+    const role=normalizeSkyLuxRole(actor.role);
+    if(role!=="ADMIN" && !(role==="MANAGER"&&Object.keys(payload).every(k=>["roundRobinEnabled","skipAgentsOnLeave","autoReassignEnabled","autoReassignMinutes","whatsappTemplates"].includes(k))))throw Error("Forbidden");
+    const rates=[...(payload.developerCommissions||[]).map(c=>c.commissionRate),payload.defaultAgentSharePercent];
+    if(rates.some(rate=>rate!==undefined&&(!Number.isFinite(rate)||rate<0||rate>100)))throw Error("Invalid percentage");
+    if(payload.autoReassignMinutes!==undefined&&(!Number.isInteger(payload.autoReassignMinutes)||payload.autoReassignMinutes<=0))throw Error("Invalid duration");
 
     const current = await getOrCreateSkyLuxSettings();
 

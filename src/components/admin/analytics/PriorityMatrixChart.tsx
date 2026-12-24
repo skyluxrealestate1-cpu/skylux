@@ -1,7 +1,8 @@
 "use client";
+import {useHydrated} from "@/lib/use-hydrated";
 
 import { translateLeadStatus } from "@/lib/translate-lead";
-import React, { useState, useEffect } from "react";
+import React from "react";
 import {
   BarChart,
   Bar,
@@ -25,11 +26,9 @@ export default function PriorityMatrixChart({
   height = 250,
 }: PriorityMatrixChartProps) {
   const { t, language } = useLanguage();
-  const [mounted, setMounted] = useState(false);
+  const mounted=useHydrated();
 
-  useEffect(() => {
-    setMounted(true);
-  }, []);
+
 
   const isArabic = language === "ar";
 

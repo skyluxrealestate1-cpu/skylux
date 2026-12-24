@@ -25,7 +25,7 @@ export interface ActionResult<T = unknown> {
  */
 export async function verifySuperAdminPassword(password: string): Promise<{ valid: boolean; error?: string }> {
   const session = await getAdminSession();
-  if (!session || (session.user.role !== "DEV_ADMIN" && session.user.role !== "SUPER_ADMIN")) {
+  if (!session || session.isDeactivated || !["ADMIN","SUPER_ADMIN","DEV_ADMIN"].includes(session.user.role)) {
     return { valid: false, error: "Unauthorized: Dev Administrator privileges required." };
   }
 
@@ -74,7 +74,7 @@ export async function verifySuperAdminPassword(password: string): Promise<{ vali
   }
 
   // 3. Fallback: Check against INITIAL_ADMIN_PASSWORD if set
-  if (process.env.INITIAL_ADMIN_PASSWORD && password.trim() === process.env.INITIAL_ADMIN_PASSWORD.trim()) {
+  if (session.user.role==="DEV_ADMIN" && process.env.INITIAL_ADMIN_PASSWORD && password.trim() === process.env.INITIAL_ADMIN_PASSWORD.trim()) {
     return { valid: true };
   }
 
@@ -87,7 +87,7 @@ export async function verifySuperAdminPassword(password: string): Promise<{ vali
 export async function getBackupsListAction(): Promise<ActionResult<DatabaseBackupWithCreator[]>> {
   try {
     const session = await getAdminSession();
-    if (!session || (session.user.role !== "DEV_ADMIN" && session.user.role !== "SUPER_ADMIN")) {
+    if (!session || session.isDeactivated || !["ADMIN","SUPER_ADMIN","DEV_ADMIN"].includes(session.user.role)) {
       return { success: false, error: "Unauthorized: Only Dev Admin can view backups." };
     }
 
@@ -105,7 +105,7 @@ export async function getBackupsListAction(): Promise<ActionResult<DatabaseBacku
 export async function createManualBackupAction(password: string): Promise<ActionResult> {
   try {
     const session = await getAdminSession();
-    if (!session || (session.user.role !== "DEV_ADMIN" && session.user.role !== "SUPER_ADMIN")) {
+    if (!session || session.isDeactivated || !["ADMIN","SUPER_ADMIN","DEV_ADMIN"].includes(session.user.role)) {
       return { success: false, error: "Unauthorized: Only Dev Admin can create backups." };
     }
 
@@ -138,7 +138,7 @@ export async function downloadBackupAction(
 ): Promise<ActionResult<{ filename: string; jsonContent: string }>> {
   try {
     const session = await getAdminSession();
-    if (!session || (session.user.role !== "DEV_ADMIN" && session.user.role !== "SUPER_ADMIN")) {
+    if (!session || session.isDeactivated || !["ADMIN","SUPER_ADMIN","DEV_ADMIN"].includes(session.user.role)) {
       return { success: false, error: "Unauthorized: Only Dev Admin can download backups." };
     }
 
@@ -180,7 +180,7 @@ export async function restoreBackupAction(data: {
 }): Promise<ActionResult> {
   try {
     const session = await getAdminSession();
-    if (!session || (session.user.role !== "DEV_ADMIN" && session.user.role !== "SUPER_ADMIN")) {
+    if (!session || session.isDeactivated || !["ADMIN","SUPER_ADMIN","DEV_ADMIN"].includes(session.user.role)) {
       return { success: false, error: "Unauthorized: Only Dev Admin can restore database." };
     }
 

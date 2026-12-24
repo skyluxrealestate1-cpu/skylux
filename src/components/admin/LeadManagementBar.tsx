@@ -65,29 +65,9 @@ export default function LeadManagementBar({
   const [msg, setMsg] = useState<{ type: "success" | "error"; text: string } | null>(null);
 
   const [followUpOpen, setFollowUpOpen] = useState(false);
-  const [customDate, setCustomDate] = useState(() => {
-    if (currentFollowUpAt) {
-      const d = new Date(currentFollowUpAt);
-      const y = d.getFullYear();
-      const m = String(d.getMonth() + 1).padStart(2, "0");
-      const day = String(d.getDate()).padStart(2, "0");
-      return `${y}-${m}-${day}`;
-    }
-    return "";
-  });
+  const initialDate=currentFollowUpAt?new Intl.DateTimeFormat("en-CA",{timeZone:"Africa/Cairo"}).format(new Date(currentFollowUpAt)):"";
+  const [customDate,setCustomDate]=useState(initialDate);
   const popoverRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (currentFollowUpAt) {
-      const d = new Date(currentFollowUpAt);
-      const y = d.getFullYear();
-      const m = String(d.getMonth() + 1).padStart(2, "0");
-      const day = String(d.getDate()).padStart(2, "0");
-      setCustomDate(`${y}-${m}-${day}`);
-    } else {
-      setCustomDate("");
-    }
-  }, [currentFollowUpAt]);
 
   useEffect(() => {
     function handleClickOutside(event: MouseEvent) {
@@ -309,7 +289,7 @@ export default function LeadManagementBar({
           <button
             type="button"
             disabled={!canChangeStatus || loading}
-            onClick={() => setFollowUpOpen((prev) => !prev)}
+            onClick={() => {setCustomDate(initialDate);setFollowUpOpen(prev=>!prev)}}
             className="h-[38px] px-3 py-2 rounded-xl bg-chip hover:bg-chip-hover border border-line text-xs font-sans font-bold flex items-center justify-between gap-2.5 transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer text-start min-w-[170px]"
           >
             <div className="flex items-center gap-2 truncate">

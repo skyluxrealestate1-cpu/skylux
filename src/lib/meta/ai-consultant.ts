@@ -184,8 +184,8 @@ export async function consultAiEngine(
           lastError = await res.text();
           console.warn(`⚠️ [AI Consultant] Model ${model} returned ${res.status}:`, lastError);
         }
-      } catch (subErr: any) {
-        if (subErr?.name === "AbortError") throw subErr;
+      } catch (subErr) {
+        if (subErr instanceof Error&&subErr.name === "AbortError") throw subErr;
         console.warn(`⚠️ [AI Consultant] Network error for model ${model}:`, subErr);
       }
     }
@@ -216,9 +216,9 @@ export async function consultAiEngine(
       success: true,
       data: parsed,
     };
-  } catch (err: any) {
+  } catch (err) {
     clearTimeout(timeoutId);
-    if (err?.name === "AbortError") {
+    if (err instanceof Error&&err.name === "AbortError") {
       console.warn("⚠️ [AI Consultant] Request timed out. Triggering fallback to custom bot.");
       return { success: false, errorReason: "TIMEOUT" };
     }

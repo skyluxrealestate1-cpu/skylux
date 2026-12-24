@@ -60,7 +60,7 @@ export default function NotificationBell({ isSuperAdmin = false }: NotificationB
 
   // Initial load + Real-time polling every 6 seconds
   useEffect(() => {
-    fetchNotifications();
+    const initial=setTimeout(fetchNotifications,0);
 
     const interval = setInterval(() => {
       if (typeof document !== "undefined" && document.visibilityState === "visible") {
@@ -68,7 +68,7 @@ export default function NotificationBell({ isSuperAdmin = false }: NotificationB
       }
     }, 6000);
 
-    return () => clearInterval(interval);
+    return () => {clearTimeout(initial);clearInterval(interval)};
   }, []);
 
   // Close on outside click (mouse + touch)
@@ -122,10 +122,7 @@ export default function NotificationBell({ isSuperAdmin = false }: NotificationB
 
   // Viewport Boundary Guard: Ensures menu never overflows left or right of screen on PC/tablet
   useEffect(() => {
-    if (!isOpen) {
-      setMenuStyle({});
-      return;
-    }
+    if (!isOpen) return;
 
     const checkBounds = () => {
       if (typeof window === "undefined" || !menuRef.current) return;
@@ -160,6 +157,7 @@ export default function NotificationBell({ isSuperAdmin = false }: NotificationB
   }, [isOpen, language]);
 
   const handleToggle = () => {
+    setMenuStyle({});
     setIsOpen(!isOpen);
     if (!isOpen) {
       fetchNotifications();

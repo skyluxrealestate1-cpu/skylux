@@ -4,12 +4,15 @@
 
 The connected Supabase database already received the first three SQL scripts under drizzle in numeric order through terminal transactions. These are manual scripts outside the Drizzle journal. Do not replay them on this database. Migration 0002 includes demo cleanup and 0003 reconciles one demo commission. Review data-specific statements before using these scripts in another environment.
 
-The original pre-change PostgreSQL archive is pre-1798060601125.dump. The next two checkpoints are pre-1798061507965.dump and pre-1798062347536.dump. Each has an adjacent SHA-256 file in the local SkyLux-backups folder under the operator's home directory. Keep these private. Archive reads and checksums passed. A restore rehearsal is still needed in an isolated database with the required Supabase roles and extensions. Compare data added after the checkpoint before any rollback. PostgreSQL archives exclude external storage objects. The in-app JSON restore covers only a subset of tables.
+The original pre-change PostgreSQL archive is pre-1798060601125.dump. The next two checkpoints are pre-1798061507965.dump and pre-1798062347536.dump. Each has an adjacent SHA-256 file in the local SkyLux-backups folder under the operator's home directory. Keep these private. Archive reads and checksums passed. Before applying 0005_deal_reviews.sql through a terminal transaction on Supabase, I verified pre-1798131917621.dump by checksum, archive listing and decoding. Migration 0005 adds the deal review queue. Both 0004 and 0005 are already applied.
 
-## Records requiring business confirmation
+I restored the public schema to disposable PostgreSQL 17 and applied 0005 there. The restore stream omitted Supabase-specific pg_attver settings. The archive remains unchanged. This exercise covered 11 leads, 5 contracts, 37 units and 24 logs. It excluded managed schemas and external storage. Compare newer records before any rollback.
 
-- B12-102 appears on both SLX-DL-2026-03 and SLX-DL-1543. The former has payroll and ledger history. The latter links to sold unit 160. Verify both signed contracts and unit assignments before correcting either.
-- V-18 and W-07 refer to missing unit IDs 139 and 140 respectively. Confirm the correct inventory records before linking.
+In-app JSON restore covers 18 operational tables and preserves account credentials, sessions and audit history. Create a fresh snapshot after migration. Older snapshots missing deal_reviews fail validation. On the isolated copy, restoring after a test edit recovered the U-101 price of EGP 4,410,000 and created a safety snapshot.
+
+## Connected data checks
+
+The latest check showed one active B12-102 link to unit 160. V-18 and W-07 now link to units 178 and 179.
 - Omar and Sara now use SALES access. Hany retains SUPER_ADMIN access. The historical EGP 74,000 commission reconciles an existing payslip and must not be paid again.
 
 ## Verification and activation
@@ -48,6 +51,12 @@ The integration suite exercised the actual webhook with test signatures and a si
 - npx tsx tests/verify-skylux.ts checks the connected demo's December 2026 analytics, contract links and user totals.
 - npm run build checks compilation and types.
 
-## Remaining checks
+## Verification results
 
-Chrome exercised owner and sales calendars, finance routing, overdue filtering and commission selection. The integration suite also checked exclusive holds, import deduplication, cancellation self-approval denial and leave approval rules. A full payroll cycle, real payment settlement, a full restore, client-side sharing and every role combination have not been exercised. Discount and cancellation permissions do not include a pending request inbox. The application has not been deployed.
+The production build, six unit tests, connected demo checks and operations suite with private uploads passed. ESLint reported 83 warnings and zero errors. Integration tests covered duplicate imports, holds, reminder retries, leave overlap, clock-out, payroll through payment, installment and payroll retries, discount commission calculations and release on approved cancellation.
+
+On the restored copy, Omar submitted a discount and could not approve it. Khaled approved it under Deals > Discount and cancellation requests. The saved price was EGP 4,300,000 and commission was EGP 107,500. Browser checks covered six roles, reserved inventory, HR date persistence, Arabic search and a quotation PDF. Excel and print-view PDF row counts matched across seven screens in English and Arabic.
+
+## Remaining live checks
+
+Application changes await deployment. Live Meta Page and chatbot credentials were unavailable. Real payment settlement, device GPS, external sharing, native print dialogs and full Supabase disaster recovery were outside the test run. Role checks sampled access paths and do not exhaust all combinations.

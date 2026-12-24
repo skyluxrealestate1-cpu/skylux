@@ -12,37 +12,6 @@ interface ThemeContextProps {
 
 const ThemeContext = createContext<ThemeContextProps | undefined>(undefined);
 
-export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [theme, setThemeState] = useState<Theme>("light");
-  const [mounted, setMounted] = useState(false);
-
-  useEffect(() => {
-    try {
-      const savedTheme = (localStorage.getItem("skylux_theme") ||
-        localStorage.getItem("startup_theme")) as Theme | null;
-      if (savedTheme === "light" || savedTheme === "dark") {
-        setThemeState(savedTheme);
-        applyTheme(savedTheme);
-      } else {
-        // Default to SkyLux Cloud Cream Light Mode (PDF Page 6)
-        setThemeState("light");
-        applyTheme("light");
-      }
-    } catch {
-      applyTheme("light");
-    }
-    setMounted(true);
-
-    const handleStorage = (e: StorageEvent) => {
-      if ((e.key === "skylux_theme" || e.key === "startup_theme") && (e.newValue === "light" || e.newValue === "dark")) {
-        setThemeState(e.newValue);
-        applyTheme(e.newValue);
-      }
-    };
-    window.addEventListener("storage", handleStorage);
-    return () => window.removeEventListener("storage", handleStorage);
-  }, []);
-
   const applyTheme = (t: Theme) => {
     if (typeof document !== "undefined") {
       const root = document.documentElement;
@@ -59,6 +28,37 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       }
     }
   };
+
+export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const [theme, setThemeState] = useState<Theme>("light");
+
+
+  useEffect(() => {
+    const frame=requestAnimationFrame(()=>{try {
+      const savedTheme = (localStorage.getItem("skylux_theme") ||
+        localStorage.getItem("startup_theme")) as Theme | null;
+      if (savedTheme === "light" || savedTheme === "dark") {
+        setThemeState(savedTheme);
+        applyTheme(savedTheme);
+      } else {
+        // Default to SkyLux Cloud Cream Light Mode (PDF Page 6)
+        setThemeState("light");
+        applyTheme("light");
+      }
+    } catch {
+      applyTheme("light");
+    }
+    });
+
+    const handleStorage = (e: StorageEvent) => {
+      if ((e.key === "skylux_theme" || e.key === "startup_theme") && (e.newValue === "light" || e.newValue === "dark")) {
+        setThemeState(e.newValue);
+        applyTheme(e.newValue);
+      }
+    };
+    window.addEventListener("storage", handleStorage);
+    return () => {cancelAnimationFrame(frame);window.removeEventListener("storage",handleStorage)};
+  }, []);
 
   const setTheme = (newTheme: Theme) => {
     setThemeState(newTheme);

@@ -38,6 +38,11 @@ async function verify(tx) {
     "skylux_settings",
     "business_requests",
     "finance_contracts",
+    "deal_reviews",
+    "hr_payroll_runs",
+    "hr_payslips",
+    "finance_transactions",
+    "finance_commissions",
     "finance_installments",
     "hr_attendance",
     "re_units",
@@ -64,7 +69,10 @@ async function verify(tx) {
   const manual = require("../src/app/api/cron/operations/route");
   assert.equal((await manual.GET(new Request("http://localhost"))).status, 401);
   // Use only temporary tables. Exercise the same PL/pgSQL body as the scheduled job.
-  const migration = require("node:fs").readFileSync(new URL("../drizzle/0004_skylux_cron.sql", import.meta.url), "utf8");
+  const migration = require("node:fs").readFileSync(
+    new URL("../drizzle/0004_skylux_cron.sql", import.meta.url),
+    "utf8",
+  );
   const body = migration.split("$operations$")[1];
   assert.ok(body && !body.includes("public."));
   await query(`CREATE FUNCTION pg_temp.run_operations() RETURNS jsonb LANGUAGE plpgsql
@@ -177,6 +185,72 @@ async function verify(tx) {
   assert.match((await hr.reviewLeaveRequestAction(3, "APPROVED")).error, /balance/);
   session.user = { id: "a", role: "SALES", name: "A", email: "a@example.org" };
   console.log("PASS leave balance, date overlap, self approval");
+  const { submitReview } = require("../src/app/admin/reviews");
+  await query("update finance_contracts set deal_stage='RESERVED',commission_rate=5 where id=1");
+  const proposal = { id: 1, kind: "DISCOUNT", reason: "QA", price: 80 };
+  const submitted = await submitReview(proposal);
+  assert.equal(submitted.success, true, submitted.error);
+  assert.equal((await submitReview(proposal)).success, false);
+  const approve = { id: 1, reviewId: 1, decision: "APPROVED" };
+  session.user.role = "ADMIN";
+  assert.equal((await submitReview(approve)).success, false);
+  session.user = { id: "b", role: "MANAGER", name: "B", email: "b@example.org" };
+  assert.equal((await submitReview(approve)).success, false);
+  await query("update \"user\" set manager_id='b' where id='a'");
+  const approved = await submitReview(approve);
+  assert.equal(approved.success, true, approved.error);
+  assert.equal((await submitReview(approve)).success, false);
+  assert.equal(
+    Number((await query("select commission_amount from finance_contracts where id=1"))[0].commission_amount),
+    4,
+  );
+  console.log("PASS discount, commission recalculation, team boundary, self approval, retries");
+  session.user = { id: "h", role: "HR", name: "HR", email: "h@example.org" };
+  const draft = await hr.generatePayrollRunAction({
+    periodMonth: "2027-01",
+    periodLabel: "Jan 2027",
+    includeApprovedCommissions: false,
+  });
+  assert.equal(draft.success, true, draft.error);
+  session.user = { id: "a", role: "ADMIN", name: "A", email: "a@example.org" };
+  assert.equal((await hr.approvePayrollAction(1)).success, false);
+  session.user = { id: "b", role: "ADMIN", name: "B", email: "b@example.org" };
+  const accepted = await hr.approvePayrollAction(1);
+  assert.equal(accepted.success, true, accepted.error);
+  session.user = { id: "f", role: "FINANCE", name: "F", email: "f@example.org" };
+  const disbursed = await hr.markPayrollRunPaidAction(1);
+  assert.equal(disbursed.success, true, disbursed.error);
+  assert.equal((await hr.markPayrollRunPaidAction(1)).success, true);
+  assert.equal((await query("select * from finance_transactions where category='PAYROLL'")).length, 1);
+  const finance = require("../src/app/admin/finance-installments/finance-actions");
+  const payment = await finance.recordInstallmentPaymentAction(1);
+  assert.equal(payment.success, true, payment.error);
+  assert.equal((await finance.recordInstallmentPaymentAction(1)).success, true);
+  assert.equal(
+    (await query("select * from finance_transactions where category='INSTALLMENT_COLLECTION'")).length,
+    1,
+  );
+  const { getHrDashboardData } = require("../src/db/queries/hr");
+  const filtered = await getHrDashboardData("2027-01-02", "2027-01-02", [1]);
+  assert.equal(filtered.leaves.length, 2);
+  assert.equal(filtered.attendance.length, 0);
+  assert.equal(filtered.payslips.length, 1);
+  assert.equal((await getHrDashboardData("2027-02-01", "2027-02-02", [1])).payrollRuns.length, 0);
+  console.log(
+    "PASS HR date filters, payroll draft, approval, disbursement, installment payment and duplicate prevention",
+  );
+  session.user = { id: "a", role: "SALES", name: "A", email: "a@example.org" };
+  await query(
+    "insert into finance_contracts(contract_no,client_name,client_phone,project_name,unit_code,property_type,unit_price,down_payment,signed_at,agent_user_id,status,unit_id) values ('QA2','QA','0','QA','QA2','QA',100,0,'2026-01-01','a','ACTIVE',1)",
+  );
+  assert.equal((await submitReview({ id: 3, kind: "CANCEL", reason: "QA" })).success, true);
+  session.user = { id: "b", role: "MANAGER", name: "B", email: "b@example.org" };
+  const cancelled = await submitReview({ id: 3, reviewId: 2, decision: "APPROVED" });
+  assert.equal(cancelled.success, true, cancelled.error);
+  assert.equal((await query("select status from finance_contracts where id=3"))[0].status, "CANCELLED");
+  assert.equal((await query("select status from re_units where id=1"))[0].status, "AVAILABLE");
+  session.user = { id: "a", role: "SALES", name: "A", email: "a@example.org" };
+  console.log("PASS cancellation queue and unit release");
   if (process.env.TEST_PRIVATE_UPLOAD !== "1") return;
   const docs = require("../src/app/api/deal-documents/route");
   const { attachDealDocumentAction: attach } = require("../src/app/admin/skylux-actions");
@@ -233,7 +307,7 @@ db.transaction(async (tx) => {
         e.cause?.message || e.message,
         e.stack
           .split("\n")
-          .filter((x) => x.includes("integration.cjs"))
+          .filter((x) => x.includes("integration.mjs"))
           .slice(0, 2),
       );
       process.exitCode = 1;

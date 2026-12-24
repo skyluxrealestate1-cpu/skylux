@@ -336,14 +336,14 @@ export default function InventoryClient({ data,isManager,viewerId,canHold }: Inv
             onChange={handlePriceListUpload}
             className="hidden"
           />
-          <button
+          {isManager&&(<button
             type="button"
             onClick={() => priceListRef.current?.click()}
             className="px-4 py-2.5 rounded-xl bg-surface hover:bg-chip border border-line text-xs font-bold text-ink inline-flex items-center gap-1.5 shadow-sm transition-colors"
           >
             <Upload size={14} className="text-[#A0801F] dark:text-[#D4AF37]" />
             <span>{isAr ? "رفع قائمة أسعار المطور (Excel)" : "Upload price list"}</span>
-          </button>
+          </button>)}
 
           {(selectedDevId || selectedSectorId) && (
             <button
@@ -360,14 +360,14 @@ export default function InventoryClient({ data,isManager,viewerId,canHold }: Inv
         </div>
 
         {/* 3 + Unit */}
-        <button
+        {isManager&&(<button
           type="button"
           onClick={() => setAddUnitOpen(true)}
           className="btn-lux-gold px-5 py-2.5 text-xs inline-flex items-center gap-1.5"
         >
           <Plus size={14} />
           <span>{isAr ? "+ إضافة وحدة" : "+ Unit"}</span>
-        </button>
+        </button>)}
       </div>
 
       {toast && (
@@ -409,10 +409,10 @@ export default function InventoryClient({ data,isManager,viewerId,canHold }: Inv
             className="field-input !py-2 !text-xs"
           >
             <option value="">{isAr ? "كل الحالات" : "All statuses"}</option>
-            <option value="AVAILABLE">Available</option>
+            <option value="AVAILABLE">{isAr?"متاح":"Available"}</option>
             <option value="HELD">{isAr?"حجز مؤقت":"Held"}</option>
-            <option value="RESERVED">Reserved</option>
-            <option value="SOLD">Sold</option>
+            <option value="RESERVED">{isAr?"محجوز":"Reserved"}</option>
+            <option value="SOLD">{isAr?"مباع":"Sold"}</option>
           </SkySelect>
 
           <input
@@ -557,7 +557,7 @@ export default function InventoryClient({ data,isManager,viewerId,canHold }: Inv
                           className={`inline-block px-3 py-1 rounded-full text-xs font-bold ${
                             statusUpper === "AVAILABLE"
                               ? "bg-[#F0DCA0] text-[#0B1428]"
-                              : statusUpper === "RESERVED"
+                              : ["RESERVED","HELD"].includes(statusUpper)
                               ? "bg-chip text-ink border border-line"
                               : "bg-[#9A2F2F]/15 text-[#9A2F2F] dark:text-[#F0DCA0]"
                           }`}
@@ -566,7 +566,7 @@ export default function InventoryClient({ data,isManager,viewerId,canHold }: Inv
                             ? isAr
                               ? "متاحة"
                               : "Available"
-                            : statusUpper === "RESERVED"
+                            : statusUpper==="HELD"?(isAr?"حجز مؤقت":"Held"): statusUpper === "RESERVED"
                             ? isAr
                               ? "محجوزة"
                               : "Reserved"
@@ -615,7 +615,7 @@ export default function InventoryClient({ data,isManager,viewerId,canHold }: Inv
             {/* 5 Share */}
             <button
               type="button"
-              onClick={() => setShareOpen(true)}
+              disabled={selectedUnit.status!=="AVAILABLE"} onClick={() => setShareOpen(true)}
               className="btn-sky-navy px-4 py-2 text-xs inline-flex items-center gap-2"
             >
               <Share2 size={13} className="text-[#D4AF37]" />

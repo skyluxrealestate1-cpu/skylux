@@ -1,6 +1,7 @@
 "use client";
+import {useHydrated} from "@/lib/use-hydrated";
 
-import React, { useState, useEffect } from "react";
+import React from "react";
 import {
   AreaChart,
   Area,
@@ -57,11 +58,9 @@ function CustomTooltip({ active, payload, label, isArabic }: CustomTooltipProps)
 
 export default function LeadVolumeChart({ data, height = 280 }: LeadVolumeChartProps) {
   const { t, language } = useLanguage();
-  const [mounted, setMounted] = useState(false);
+  const mounted=useHydrated();
 
-  useEffect(() => {
-    setMounted(true);
-  }, []);
+
 
   const isArabic = language === "ar";
 

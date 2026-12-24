@@ -10,7 +10,7 @@ import type { DatabaseBackupWithCreator } from "@/db/queries/backups";
 interface SettingsTabsClientProps {
   isSuperAdmin: boolean;
   isDevAdmin: boolean;
-  siteSettingsData: any;
+  siteSettingsData: React.ComponentProps<typeof SiteSettingsForm>["initialSettings"];
   dbOk: boolean;
   dbError: string;
   resendConfigured: boolean;

@@ -118,7 +118,6 @@ export function getRoleDefaultPermissions(role: AdminRole | string): Permission[
         "commissions.view",
         "commissions.disburse",
         "payroll.disburse",
-        "activity_logs.view",
         "export.execute",
       ];
   }
@@ -162,9 +161,8 @@ export function canAccessModule(
       return ["ADMIN", "MANAGER", "HR"].includes(norm);
     case "audit":
       return norm==="ADMIN";
-    case "backups":
-    case "settings":
-      return norm === "ADMIN";
+    case "backups": return norm==="ADMIN";
+    case "settings": return norm==="ADMIN" || norm==="MANAGER";
   }
 }
 

@@ -1,6 +1,7 @@
 "use client";
+import {useHydrated} from "@/lib/use-hydrated";
 
-import React, { useState, useEffect } from "react";
+import React from "react";
 import { PieChart, Pie, Cell, Tooltip, ResponsiveContainer } from "recharts";
 import { useLanguage } from "@/components/LanguageContext";
 import type { CategoryMetric } from "@/types";
@@ -15,11 +16,9 @@ const COLORS = ["#D4AF37", "#10b981", "#8b5cf6", "#f59e0b"];
 export default function SourceDonutChart({ data }: SourceDonutChartProps) {
   const { t, language } = useLanguage();
   const isArabic = language === "ar";
-  const [mounted, setMounted] = useState(false);
+  const mounted=useHydrated();
 
-  useEffect(() => {
-    setMounted(true);
-  }, []);
+
 
   const total = data.reduce((acc, curr) => acc + curr.count, 0);
 

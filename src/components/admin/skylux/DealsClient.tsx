@@ -130,7 +130,7 @@ export default function DealsClient({ data, isManager,external,canUpload,viewerI
   const [payDate, setPayDate] = useState(new Date().toISOString().slice(0, 10));
 
   // Commission Split form
-  const [commRate, setCommRate] = useState(String(deal?.commRate || 2.5));
+  const [commRate, setCommRate] = useState(String(deal?.commRate ?? ""));
   const [agentPct, setAgentPct] = useState(String(deal?.agentSharePct || 40));
 
   // Cancel reason
@@ -184,7 +184,7 @@ export default function DealsClient({ data, isManager,external,canUpload,viewerI
     if (!res.success) {setDocError(res.error||"Unable to save");return;}
     if (res.success) {
       setModal(null);
-      setDocUrl(""); setDocName(""); setToast("Document attached to deal.");
+      setDocUrl(""); setDocName(""); setToast(isAr?"تم إرفاق المستند بالصفقة":"Document attached to deal.");
       router.refresh();
     }
   };
@@ -296,21 +296,21 @@ export default function DealsClient({ data, isManager,external,canUpload,viewerI
         </div>
 
         <div className="flex items-center gap-2.5">
-          <Link
+          {["ADMIN","FINANCE"].includes(role)&&(<Link
             href="/admin/finance-installments"
             className="px-4 py-2.5 rounded-xl bg-surface hover:bg-chip border border-line text-xs font-bold text-ink inline-flex items-center gap-1.5 shadow-sm"
           >
             <Landmark size={14} className="text-[#D4AF37]" />
             <span>{isAr ? "دفتر الشيكات والأقساط (PDC)" : "PDC & Finance Ledger"}</span>
-          </Link>
-          <button
+          </Link>)}
+          {canUpload&&(<button
             type="button"
             onClick={() => setModal("NEW_DEAL")}
             className="btn-lux-gold px-4 py-2.5 text-xs inline-flex items-center gap-1.5"
           >
             <Plus size={14} />
             <span>{isAr ? "+ صفقة جديدة" : "+ Deal"}</span>
-          </button>
+          </button>)}
         </div>
       </div>
 
@@ -380,7 +380,7 @@ export default function DealsClient({ data, isManager,external,canUpload,viewerI
                 {isAr ? "المشتري:" : "Buyer:"}{" "}
                 <span className="font-semibold text-ink">{deal.clientName}</span> ·{" "}
                 {isAr ? "المستشار:" : "Agent:"}{" "}
-                <span className="font-semibold text-ink">{deal.agentName || "Sara"}</span> ·{" "}
+                <span className="font-semibold text-ink">{deal.agentName || "—"}</span> ·{" "}
                 {isAr ? "سعر المطور:" : "Developer price"}{" "}
                 <span className="font-semibold text-ink">
                   {formatEgpShort(deal.unitPriceNum)}
@@ -419,7 +419,7 @@ export default function DealsClient({ data, isManager,external,canUpload,viewerI
                   {isAr ? "المدفوع حتى الآن: " : "Paid so far: "}
                 </span>
                 <span className="text-ink">
-                  EOI EGP {deal.eoiAmountNum.toLocaleString()} · Reservation EGP{" "}
+                  {isAr?"إبداء الاهتمام ج.م":"EOI EGP"} {deal.eoiAmountNum.toLocaleString()} · {isAr?"الحجز ج.م":"Reservation EGP"}{" "}
                   {deal.reservationAmountNum.toLocaleString()}
                 </span>
               </div>
@@ -575,16 +575,16 @@ export default function DealsClient({ data, isManager,external,canUpload,viewerI
                   }
                   className="field-input !py-2"
                 >
-                  <option value="EOI_FORM">EOI Form</option>
-                  <option value="RESERVATION_RECEIPT">Reservation Receipt</option>
-                  <option value="SIGNED_CONTRACT">Signed Developer Contract</option>
-                  <option value="COMMISSION_INVOICE">Commission Claim Invoice</option>
+                  <option value="EOI_FORM">{isAr?"نموذج إبداء الاهتمام":"EOI Form"}</option>
+                  <option value="RESERVATION_RECEIPT">{isAr?"إيصال الحجز":"Reservation Receipt"}</option>
+                  <option value="SIGNED_CONTRACT">{isAr?"عقد المطور الموقع":"Signed Developer Contract"}</option>
+                  <option value="COMMISSION_INVOICE">{isAr?"فاتورة مطالبة العمولة":"Commission Claim Invoice"}</option>
                 </SkySelect>
                 <input
                   type="text"
                   value={docName}
                   onChange={(e) => setDocName(e.target.value)}
-                  placeholder="Document title"
+                  placeholder={isAr?"اسم المستند":"Document title"}
                   className="field-input !py-2"
                 />
                 <label className="block border border-dashed border-line rounded-xl p-4 text-sm cursor-pointer">
@@ -607,7 +607,7 @@ export default function DealsClient({ data, isManager,external,canUpload,viewerI
 
             {modal === "PAYMENT" && (
               <form onSubmit={handleSavePayment} className="space-y-4">
-                <h3 className="font-serif-lux text-2xl font-bold text-ink">Record buyer payment</h3>
+                <h3 className="font-serif-lux text-2xl font-bold text-ink">{isAr?"تسجيل دفعة المشتري":"Record buyer payment"}</h3>
                 <SkySelect
                   value={payKind}
                   onChange={(e) =>
@@ -621,16 +621,16 @@ export default function DealsClient({ data, isManager,external,canUpload,viewerI
                   }
                   className="field-input !py-2"
                 >
-                  <option value="EOI">EOI Payment</option>
-                  <option value="RESERVATION">Developer Reservation Payment</option>
-                  <option value="CONTRACT_DOWNPAYMENT">Contract Down Payment</option>
-                  <option value="INSTALLMENT">Installment Collection</option>
+                  <option value="EOI">{isAr?"دفعة إبداء الاهتمام":"EOI Payment"}</option>
+                  <option value="RESERVATION">{isAr?"دفعة الحجز للمطور":"Developer Reservation Payment"}</option>
+                  <option value="CONTRACT_DOWNPAYMENT">{isAr?"مقدم التعاقد":"Contract Down Payment"}</option>
+                  <option value="INSTALLMENT">{isAr?"تحصيل قسط":"Installment Collection"}</option>
                 </SkySelect>
                 <input
                   type="number"
                   value={payAmount}
                   onChange={(e) => setPayAmount(e.target.value)}
-                  placeholder="Amount (EGP)"
+                  placeholder={isAr?"المبلغ (ج.م)":"Amount (EGP)"}
                   className="field-input !py-2"
                 />
                 <input
@@ -644,16 +644,16 @@ export default function DealsClient({ data, isManager,external,canUpload,viewerI
                   onChange={(e) => setPayMethod(e.target.value)}
                   className="field-input !py-2"
                 >
-                  <option value="BANK_TRANSFER">Bank Transfer</option>
-                  <option value="PDC_CHEQUE">PDC Cheque</option>
-                  <option value="INSTAPAY">Instapay</option>
+                  <option value="BANK_TRANSFER">{isAr?"تحويل بنكي":"Bank Transfer"}</option>
+                  <option value="PDC_CHEQUE">{isAr?"شيك آجل":"PDC Cheque"}</option>
+                  <option value="INSTAPAY">{isAr?"إنستاباي":"Instapay"}</option>
                 </SkySelect>
                 <div className="flex justify-end gap-2">
                   <button type="button" onClick={() => setModal(null)} className="px-4 py-2 rounded-xl bg-chip text-xs font-semibold">
-                    Cancel
+                    {isAr?"إلغاء":"Cancel"}
                   </button>
                   <button type="submit" disabled={busy} className="btn-lux-gold px-5 py-2 text-xs">
-                    Save payment
+                    {isAr?"حفظ الدفعة":"Save payment"}
                   </button>
                 </div>
               </form>
@@ -661,10 +661,10 @@ export default function DealsClient({ data, isManager,external,canUpload,viewerI
 
             {modal === "COMMISSION" && deal && (
               <form onSubmit={handleSaveCommission} className="space-y-4">
-                <h3 className="font-serif-lux text-2xl font-bold text-ink">Commission split</h3>
+                <h3 className="font-serif-lux text-2xl font-bold text-ink">{isAr?"توزيع العمولة":"Commission split"}</h3>
                 <div>
                   <label className="block text-xs font-semibold text-muted mb-1">
-                    Developer commission rate (%)
+                    {isAr?"نسبة عمولة المطور (%)":"Developer commission rate (%)"}
                   </label>
                   <input
                     type="number"
@@ -677,7 +677,7 @@ export default function DealsClient({ data, isManager,external,canUpload,viewerI
                 </div>
                 <div>
                   <label className="block text-xs font-semibold text-muted mb-1">
-                    Agent ({deal.agentName || "Sara"}) share (%)
+                    {isAr?"نسبة المستشار":"Agent share"} ({deal.agentName || "—"}) %
                   </label>
                   <input
                     type="number"
@@ -690,13 +690,13 @@ export default function DealsClient({ data, isManager,external,canUpload,viewerI
                 </div>
                 <div className="p-3.5 rounded-xl bg-page/70 border border-line text-xs space-y-1">
                   <div>
-                    Total from developer:{" "}
+                    {isAr?"إجمالي عمولة المطور:":"Total from developer:"}{" "}
                     <strong>
                       EGP {Math.round((deal.unitPriceNum * Number(commRate || 0)) / 100).toLocaleString()}
                     </strong>
                   </div>
                   <div>
-                    Agent payout:{" "}
+                    {isAr?"مستحقات المستشار:":"Agent payout:"}{" "}
                     <strong>
                       EGP{" "}
                       {Math.round(
@@ -709,11 +709,11 @@ export default function DealsClient({ data, isManager,external,canUpload,viewerI
                 </div>
                 <div className="flex justify-end gap-2">
                   <button type="button" onClick={() => setModal(null)} className="px-4 py-2 rounded-xl bg-chip text-xs font-semibold">
-                    Close
+                    {isAr?"إغلاق":"Close"}
                   </button>
                   {isManager && (
                     <button type="submit" disabled={busy} className="btn-lux-gold px-5 py-2 text-xs">
-                      Save split
+                      {isAr?"حفظ التوزيع":"Save split"}
                     </button>
                   )}
                 </div>
@@ -723,25 +723,25 @@ export default function DealsClient({ data, isManager,external,canUpload,viewerI
             {modal === "CANCEL" && deal && (
               <form onSubmit={handleCancelDeal} className="space-y-4">
                 <h3 className="font-serif-lux text-2xl font-bold text-[#9A2F2F] dark:text-[#F0DCA0]">
-                  Cancel deal & free {deal.unitCode}
+                  {isAr?"إلغاء الصفقة وتحرير الوحدة":"Cancel deal & free"} {deal.unitCode}
                 </h3>
                 <p className="text-xs text-muted">
-                  Cancelling frees unit {deal.unitCode} back to Available inventory. A reason is required.
+                  {isAr?"سيتم إتاحة الوحدة بعد الإلغاء. السبب مطلوب.":"Cancellation releases the unit. A reason is required."}
                 </p>
                 <textarea
                   required
                   rows={3}
                   value={cancelReason}
                   onChange={(e) => setCancelReason(e.target.value)}
-                  placeholder="Reason for cancellation (e.g. Cheque returned / Buyer switched project)"
+                  placeholder={isAr?"سبب الإلغاء":"Reason for cancellation"}
                   className="field-input"
                 />
                 <div className="flex justify-end gap-2">
                   <button type="button" onClick={() => setModal(null)} className="px-4 py-2 rounded-xl bg-chip text-xs font-semibold">
-                    Back
+                    {isAr?"رجوع":"Back"}
                   </button>
                   <button type="submit" disabled={busy} className="px-5 py-2 rounded-xl bg-[#9A2F2F] text-white text-xs font-bold">
-                    Cancel deal & free unit
+                    {isAr?"إلغاء الصفقة وتحرير الوحدة":"Cancel deal & free unit"}
                   </button>
                 </div>
               </form>
@@ -749,7 +749,7 @@ export default function DealsClient({ data, isManager,external,canUpload,viewerI
 
             {modal === "NEW_DEAL" && (
               <form onSubmit={handleNewDeal} className="space-y-4">
-                <h3 className="font-serif-lux text-2xl font-bold text-ink">+ Open new deal</h3>
+                <h3 className="font-serif-lux text-2xl font-bold text-ink">{isAr?"فتح صفقة جديدة":"+ Open new deal"}</h3>
                 <SkySelect
                   value={newLeadId}
                   onChange={(e) => setNewLeadId(Number(e.target.value))}
@@ -776,15 +776,15 @@ export default function DealsClient({ data, isManager,external,canUpload,viewerI
                   type="number"
                   value={newEoi}
                   onChange={(e) => setNewEoi(e.target.value)}
-                  placeholder="EOI amount (EGP)"
+                  placeholder={isAr?"مبلغ إبداء الاهتمام (ج.م)":"EOI amount (EGP)"}
                   className="field-input !py-2"
                 />
                 <div className="flex justify-end gap-2">
                   <button type="button" onClick={() => setModal(null)} className="px-4 py-2 rounded-xl bg-chip text-xs font-semibold">
-                    Cancel
+                    {isAr?"إلغاء":"Cancel"}
                   </button>
                   <button type="submit" disabled={busy} className="btn-lux-gold px-5 py-2 text-xs">
-                    Create deal
+                    {isAr?"إنشاء الصفقة":"Create deal"}
                   </button>
                 </div>
               </form>

@@ -129,7 +129,7 @@ function LoginForm() {
   const [email, setEmail] = useState("admin@enterprise-demo.com");
   const [password, setPassword] = useState("Demo@2026!");
   const [showPassword, setShowPassword] = useState(false);
-  const [error, setError] = useState("");
+
   const [loading, setLoading] = useState(false);
   const [activeQuickRole, setActiveQuickRole] = useState<string | null>(null);
 
@@ -140,14 +140,9 @@ function LoginForm() {
   const { theme, setTheme } = useTheme();
   const { language, setLanguage } = useLanguage();
   const isAr = language === "ar";
+  const [error,setError]=useState(urlError==="unauthorized"?"Access Denied: Account not authorized.":urlError==="deactivated"?"Your staff account has been deactivated.":"");
 
   useEffect(() => {
-    if (urlError === "unauthorized") {
-      setError("Access Denied: Account not authorized.");
-    } else if (urlError === "deactivated") {
-      setError("Your staff account has been deactivated.");
-    }
-
     const supabase = createBrowserSupabaseClient();
     supabase.auth.getSession().then(({ data: { session } }) => {
       if (session?.user) {

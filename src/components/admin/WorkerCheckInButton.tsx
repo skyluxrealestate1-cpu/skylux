@@ -1,4 +1,5 @@
 "use client";
+import {useHydrated} from "@/lib/use-hydrated";
 
 import React, { useState, useEffect } from "react";
 import { createPortal } from "react-dom";
@@ -47,7 +48,7 @@ export default function WorkerCheckInButton({ initialStatus }: WorkerCheckInButt
   const isArabic = language === "ar";
   const router = useRouter();
 
-  const [mounted, setMounted] = useState(false);
+  const mounted=useHydrated();
   const [modalMode, setModalMode] = useState<"CHECK_IN" | "CHECK_OUT" | null>(null);
   const [workLocation, setWorkLocation] = useState<WorkLocationType>("HQ_OFFICE");
   const [gps,setGps]=useState(false);
@@ -62,17 +63,15 @@ export default function WorkerCheckInButton({ initialStatus }: WorkerCheckInButt
   const isClockedIn = Boolean(activeShift);
   const hasCheckedOutToday = !isClockedIn && Boolean(latestShift?.checkOut);
 
-  useEffect(() => {
-    setMounted(true);
-  }, []);
+
 
   useEffect(() => {
     if (!activeShift?.checkIn) return;
-    setLiveDuration(computeLiveDuration(activeShift.checkIn));
+    const first=requestAnimationFrame(()=>setLiveDuration(computeLiveDuration(activeShift.checkIn)));
     const timer = setInterval(() => {
       setLiveDuration(computeLiveDuration(activeShift.checkIn));
     }, 30000);
-    return () => clearInterval(timer);
+    return () => {cancelAnimationFrame(first);clearInterval(timer)};
   }, [activeShift?.checkIn]);
 
   const handleConfirmCheckIn = async (e: React.FormEvent) => {

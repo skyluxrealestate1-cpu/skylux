@@ -58,7 +58,7 @@ interface SkyLuxSettingsClientProps {
     dealsCount: number;
   }>;
   backups: DatabaseBackupWithCreator[];
-  initialTab?: string;
+  restricted?:boolean;initialTab?: string;
 }
 
 type SettingsSection =
@@ -76,7 +76,7 @@ export default function SkyLuxSettingsClient({
   developers: initialDevs,
   campaigns: initialCampaigns,
   backups,
-  initialTab,
+  restricted=false,initialTab,
 }: SkyLuxSettingsClientProps) {
   const { language } = useLanguage();
   const isAr = language === "ar";
@@ -122,17 +122,19 @@ export default function SkyLuxSettingsClient({
 
   const handleSaveAll = async () => {
     setBusy(true);
-    const res = await updateSkyLuxSettingsAction({
+    const res = await updateSkyLuxSettingsAction(restricted?{
+      roundRobinEnabled,skipAgentsOnLeave:skipOnLeave,autoReassignEnabled,autoReassignMinutes:Number(autoReassignMin),whatsappTemplates:templates
+    }:{
       roundRobinEnabled,
       skipAgentsOnLeave: skipOnLeave,
       autoReassignEnabled,
       autoReassignMinutes: Number(autoReassignMin || 30),
-      defaultAgentSharePercent: Number(agentSharePct || 40),
+      defaultAgentSharePercent: Number(agentSharePct),
       lostReasons,
       whatsappTemplates: templates,
       developerCommissions: devs.map((d) => ({
         developerId: d.id,
-        commissionRate: Number(d.commissionRate || 2.5),
+        commissionRate: Number(d.commissionRate),
       })),
       campaigns,
     });
@@ -182,7 +184,7 @@ export default function SkyLuxSettingsClient({
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         {/* Left Navigation Column */}
         <div className="lg:col-span-4 p-3 rounded-2xl bg-surface border border-line shadow-sm space-y-1">
-          {navItems.map((item) => {
+          {navItems.filter(item=>!restricted||["lead_sharing","whatsapp"].includes(item.id)).map((item) => {
             const active = section === item.id;
             const Icon = item.icon;
             return (

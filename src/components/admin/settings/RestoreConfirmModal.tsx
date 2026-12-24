@@ -13,7 +13,8 @@ interface RestoreConfirmModalProps {
   onCancel: () => void;
 }
 
-export default function RestoreConfirmModal({
+export default function RestoreConfirmModal(props:RestoreConfirmModalProps){return props.isOpen?<RestoreConfirmModalBody {...props}/>:null}
+function RestoreConfirmModalBody({
   isOpen,
   backup,
   loading = false,
@@ -27,14 +28,7 @@ export default function RestoreConfirmModal({
   const { language } = useLanguage();
   const isArabic = language === "ar";
 
-  useEffect(() => {
-    if (isOpen) {
-      setPassword("");
-      setPhrase("");
-      setError("");
-      setShowPassword(false);
-    }
-  }, [isOpen]);
+
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {

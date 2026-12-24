@@ -35,7 +35,7 @@ export default async function AdminDevelopersPage() {
   return (
     <DevelopersInventoryClient
       developers={developers}
-      isSuperAdmin={isSuperAdmin}
+      isSuperAdmin={isSuperAdmin} canDelete={role==="ADMIN"}
       currentUserName={session.user.name}
     />
   );

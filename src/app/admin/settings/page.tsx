@@ -1,3 +1,4 @@
+import { getScopedTeamUserIds, normalizeSkyLuxRole } from "@/lib/rbac";
 import React from "react";
 import { redirect } from "next/navigation";
 import { getAdminSession } from "@/lib/auth/permissions";
@@ -18,33 +19,34 @@ export default async function SettingsPage({ searchParams }: SettingsPageProps) 
   const session = await getAdminSession();
   if (!session) redirect("/admin/login");
 
-  const isManager =
-    session.user.role === "SUPER_ADMIN" || session.user.role === "DEV_ADMIN";
-  if (!isManager) redirect("/admin/dashboard");
-
+  const role = normalizeSkyLuxRole(session.user.role);
+  if (!["ADMIN", "MANAGER"].includes(role)) redirect("/admin/dashboard");
+  const restricted = role === "MANAGER";
+  const scope = await getScopedTeamUserIds(session.user);
   const [settings, admins, developers, campaigns, backups, resolved] = await Promise.all([
     getOrCreateSkyLuxSettings(),
     listAdmins(),
-    db.select().from(reDevelopers),
-    db.select().from(crmCampaigns),
-    getRecentBackups(50),
+    restricted ? [] : db.select().from(reDevelopers),
+    restricted ? [] : db.select().from(crmCampaigns),
+    restricted ? [] : getRecentBackups(50),
     searchParams ? searchParams : Promise.resolve({ tab: undefined }),
   ]);
 
   return (
     <SkyLuxSettingsClient
+      restricted={restricted}
       settings={{
         roundRobinEnabled: settings.roundRobinEnabled,
         roundRobinOrder: settings.roundRobinOrder || [],
         skipAgentsOnLeave: settings.skipAgentsOnLeave,
         autoReassignEnabled: settings.autoReassignEnabled,
         autoReassignMinutes: settings.autoReassignMinutes,
-        defaultAgentSharePercent: Number(settings.defaultAgentSharePercent || 40),
+        defaultAgentSharePercent: Number(settings.defaultAgentSharePercent),
         lostReasons: settings.lostReasons,
         whatsappTemplates: settings.whatsappTemplates,
       }}
       users={admins
-        .filter((a) => a.role !== "DEV_ADMIN")
+        .filter((a) => a.role !== "DEV_ADMIN" && (!scope || scope.includes(a.id)))
         .map((a) => ({
           id: a.id,
           name: a.name,
@@ -56,7 +58,7 @@ export default async function SettingsPage({ searchParams }: SettingsPageProps) 
         id: d.id,
         nameEn: d.nameEn,
         nameAr: d.nameAr,
-        commissionRate: Number(d.commissionRate || 2.5),
+        commissionRate: Number(d.commissionRate),
       }))}
       campaigns={campaigns.map((c) => ({
         id: c.id,
@@ -65,11 +67,11 @@ export default async function SettingsPage({ searchParams }: SettingsPageProps) 
         source: c.source,
         area: c.area,
         leadsCount: c.leadsCount,
-        costPerLeadEgp: Number(c.costPerLeadEgp || 95),
+        costPerLeadEgp: Number(c.costPerLeadEgp),
         dealsCount: c.dealsCount,
       }))}
       backups={backups}
-      initialTab={resolved.tab}
+      initialTab={restricted ? undefined : resolved.tab}
     />
   );
 }

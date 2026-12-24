@@ -277,7 +277,7 @@ export default function UnitCardClient({ data, isManager }: UnitCardClientProps)
                     : "bg-[#9A2F2F]/15 text-[#9A2F2F] dark:text-[#F0DCA0]"
                 }`}
               >
-                {unit.status}
+                {isAr?({AVAILABLE:"متاحة",HELD:"حجز مؤقت",RESERVED:"محجوزة",SOLD:"مباعة"} as Record<string,string>)[unit.status]:unit.status}
               </span>
             </div>
           </div>
@@ -288,7 +288,7 @@ export default function UnitCardClient({ data, isManager }: UnitCardClientProps)
           {/* 1 Send on WhatsApp */}
           <button
             type="button"
-            onClick={() => setPanel(panel === "WHATSAPP" ? null : "WHATSAPP")}
+            disabled={unit.status!=="AVAILABLE"} onClick={() => setPanel(panel === "WHATSAPP" ? null : "WHATSAPP")}
             className="btn-lux-gold px-4 py-2.5 text-xs inline-flex items-center gap-2"
           >
             <span className="w-5 h-5 rounded-full bg-[#0B1428] text-[#D4AF37] text-[10px] font-bold flex items-center justify-center">
@@ -311,7 +311,7 @@ export default function UnitCardClient({ data, isManager }: UnitCardClientProps)
             <span>PDF</span>
           </button>
 
-          <button type="button" className="rounded-xl border px-3 py-2" onClick={()=>handleDownloadPdf(true)}>{isAr?"مشاركة عرض السعر":"Share quote PDF"}</button>
+          <button type="button" className="rounded-xl border px-3 py-2" disabled={unit.status!=="AVAILABLE"} onClick={()=>handleDownloadPdf(true)}>{isAr?"مشاركة عرض السعر":"Share quote PDF"}</button>
           {/* 3 Plan calculator */}
           <button
             type="button"
@@ -328,7 +328,7 @@ export default function UnitCardClient({ data, isManager }: UnitCardClientProps)
           {/* 4 Matching leads */}
           <button
             type="button"
-            onClick={() => setPanel(panel === "MATCHING" ? null : "MATCHING")}
+            disabled={unit.status!=="AVAILABLE"} onClick={() => setPanel(panel === "MATCHING" ? null : "MATCHING")}
             className="px-4 py-2.5 rounded-xl bg-chip hover:bg-chip-hover text-xs font-bold text-ink inline-flex items-center gap-2 transition-colors"
           >
             <span className="w-5 h-5 rounded-full bg-[#D4AF37] text-[#0B1428] text-[10px] font-bold flex items-center justify-center">
@@ -341,7 +341,7 @@ export default function UnitCardClient({ data, isManager }: UnitCardClientProps)
           </button>
 
           {/* 5 Edit price (Managers only) */}
-          {isManager && (
+          {isManager && unit.status!=="HELD" && (
             <button
               type="button"
               onClick={() => setPanel(panel === "EDIT" ? null : "EDIT")}

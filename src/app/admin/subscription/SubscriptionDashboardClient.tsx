@@ -150,17 +150,14 @@ export default function SubscriptionDashboardClient({ initialConfig }: Props) {
 
   // Sensitive Preview Controller State
   const { theme } = useTheme();
-  const [previewTheme, setPreviewTheme] = useState<"light" | "dark">("light");
+  const [themeOverride,setPreviewTheme]=useState<"light"|"dark"|null>(null);
+  const previewTheme=themeOverride??theme;
   const [previewMode, setPreviewMode] = useState<"LOCK_SCREEN" | "NOTIFICATION_BOX">("LOCK_SCREEN");
   const [previewDevice, setPreviewDevice] = useState<"DESKTOP" | "MOBILE">("DESKTOP");
   const [previewLang, setPreviewLang] = useState<"en" | "ar">("ar");
 
   // Sync preview theme with active CRM theme on mount/change
-  React.useEffect(() => {
-    if (theme === "light" || theme === "dark") {
-      setPreviewTheme(theme);
-    }
-  }, [theme]);
+
 
   // Handlers
   const handleAddPresetReason = (preset: typeof PRESET_REASON_OPTIONS[number]) => {
@@ -483,12 +480,12 @@ export default function SubscriptionDashboardClient({ initialConfig }: Props) {
             </div>
           </div>
 
-          {/* 3. "Why This Price" Points Builder */}
+          {/* 3. &quot;Why This Price&quot; Points Builder */}
           <div className="rounded-2xl border border-line bg-surface p-5 shadow-sm flex flex-col gap-4">
             <div className="flex items-center justify-between border-b border-line pb-3">
               <span className="text-xs font-sans font-bold uppercase tracking-wider text-ink flex items-center gap-2">
                 <Sparkles size={14} className="text-amber-400" />
-                3. "Why This Price" Points & Breakdown
+                3. &quot;Why This Price&quot; Points & Breakdown
               </span>
               <span className="text-[10px] font-sans text-muted">
                 {reasonPoints.filter((r) => r.active).length} Active

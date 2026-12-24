@@ -281,7 +281,7 @@ export async function listNotificationAudit(options?: {
 }) {
   const limit = options?.limit || 100;
 
-  let query = db
+  const query = db
     .select({
       id: notifications.id,
       userId: notifications.userId,
@@ -302,13 +302,9 @@ export async function listNotificationAudit(options?: {
     })
     .from(notifications)
     .leftJoin(user, eq(notifications.userId, user.id))
+    .where(options?.type?eq(notifications.type,options.type):undefined)
     .orderBy(desc(notifications.createdAt))
     .limit(limit);
-
-  if (options?.type) {
-    // @ts-ignore
-    query = query.where(eq(notifications.type, options.type));
-  }
 
   return query;
 }

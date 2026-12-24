@@ -17,6 +17,7 @@ export const LanguageProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const [mounted, setMounted] = useState(false);
 
   useEffect(() => {
+    const frame=requestAnimationFrame(()=>{
     // Load persisted language
     const savedLang = localStorage.getItem("startup_lang") as Language;
     if (savedLang === "en" || savedLang === "ar") {
@@ -29,6 +30,8 @@ export const LanguageProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       }
     }
     setMounted(true);
+    });
+    return ()=>cancelAnimationFrame(frame);
   }, []);
 
   const setLanguage = (lang: Language) => {

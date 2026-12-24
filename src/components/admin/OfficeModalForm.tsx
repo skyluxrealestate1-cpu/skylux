@@ -26,7 +26,8 @@ interface OfficeModalFormProps {
   onSaved: (office: Office) => void;
 }
 
-export default function OfficeModalForm({
+export default function OfficeModalForm(props:OfficeModalFormProps){return props.isOpen?<OfficeModalFormBody key={props.officeToEdit?.id??"new"} {...props}/>:null}
+function OfficeModalFormBody({
   isOpen,
   onClose,
   officeToEdit,
@@ -34,24 +35,24 @@ export default function OfficeModalForm({
 }: OfficeModalFormProps) {
   const isEditing = Boolean(officeToEdit);
 
-  const [slug, setSlug] = useState("");
-  const [titleEn, setTitleEn] = useState("");
-  const [titleAr, setTitleAr] = useState("");
-  const [taglineEn, setTaglineEn] = useState("");
-  const [taglineAr, setTaglineAr] = useState("");
-  const [descriptionEn, setDescriptionEn] = useState("");
-  const [descriptionAr, setDescriptionAr] = useState("");
-  const [coverImage, setCoverImage] = useState("");
-  const [icon, setIcon] = useState("Building");
-  const [sortOrder, setSortOrder] = useState(0);
-  const [isPublished, setIsPublished] = useState(true);
+  const [slug, setSlug] = useState(officeToEdit?.slug ?? "");
+  const [titleEn, setTitleEn] = useState(officeToEdit?.titleEn ?? "");
+  const [titleAr, setTitleAr] = useState(officeToEdit?.titleAr ?? "");
+  const [taglineEn, setTaglineEn] = useState(officeToEdit?.taglineEn ?? "");
+  const [taglineAr, setTaglineAr] = useState(officeToEdit?.taglineAr ?? "");
+  const [descriptionEn, setDescriptionEn] = useState(officeToEdit?.descriptionEn ?? "");
+  const [descriptionAr, setDescriptionAr] = useState(officeToEdit?.descriptionAr ?? "");
+  const [coverImage, setCoverImage] = useState(officeToEdit?.coverImage ?? "");
+  const [icon, setIcon] = useState(officeToEdit?.icon ?? "Building");
+  const [sortOrder, setSortOrder] = useState(officeToEdit?.sortOrder ?? 0);
+  const [isPublished, setIsPublished] = useState(officeToEdit?.isPublished ?? true);
 
   // Features list
-  const [featuresEn, setFeaturesEn] = useState<string[]>([""]);
-  const [featuresAr, setFeaturesAr] = useState<string[]>([""]);
+  const [featuresEn, setFeaturesEn] = useState<string[]>(officeToEdit?.featuresEn?.length ? officeToEdit.featuresEn : [""]);
+  const [featuresAr, setFeaturesAr] = useState<string[]>(officeToEdit?.featuresAr?.length ? officeToEdit.featuresAr : [""]);
 
   // Gallery
-  const [galleryImages, setGalleryImages] = useState<string[]>([]);
+  const [galleryImages, setGalleryImages] = useState<string[]>(officeToEdit?.galleryImages ?? []);
 
   // State management
   const [isUploadingCover, setIsUploadingCover] = useState(false);
@@ -74,49 +75,7 @@ export default function OfficeModalForm({
     };
   }, [isOpen]);
 
-  // Sync state when officeToEdit changes or modal opens
-  useEffect(() => {
-    if (officeToEdit) {
-      setSlug(officeToEdit.slug);
-      setTitleEn(officeToEdit.titleEn);
-      setTitleAr(officeToEdit.titleAr);
-      setTaglineEn(officeToEdit.taglineEn || "");
-      setTaglineAr(officeToEdit.taglineAr || "");
-      setDescriptionEn(officeToEdit.descriptionEn);
-      setDescriptionAr(officeToEdit.descriptionAr);
-      setCoverImage(officeToEdit.coverImage);
-      setIcon(officeToEdit.icon || "Building");
-      setSortOrder(officeToEdit.sortOrder);
-      setIsPublished(officeToEdit.isPublished);
-      setFeaturesEn(
-        officeToEdit.featuresEn && officeToEdit.featuresEn.length > 0
-          ? officeToEdit.featuresEn
-          : [""]
-      );
-      setFeaturesAr(
-        officeToEdit.featuresAr && officeToEdit.featuresAr.length > 0
-          ? officeToEdit.featuresAr
-          : [""]
-      );
-      setGalleryImages(officeToEdit.galleryImages || []);
-    } else {
-      setSlug("");
-      setTitleEn("");
-      setTitleAr("");
-      setTaglineEn("");
-      setTaglineAr("");
-      setDescriptionEn("");
-      setDescriptionAr("");
-      setCoverImage("");
-      setIcon("Building");
-      setSortOrder(0);
-      setIsPublished(true);
-      setFeaturesEn([""]);
-      setFeaturesAr([""]);
-      setGalleryImages([]);
-    }
-    setErrorMsg("");
-  }, [officeToEdit, isOpen]);
+
 
   // Close modal on Escape key press (declared unconditionally before any return)
   useEffect(() => {

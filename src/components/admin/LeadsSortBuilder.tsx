@@ -53,10 +53,7 @@ export default function LeadsSortBuilder({ rules, onApply }: LeadsSortBuilderPro
   // Re-sync draft only when the applied sort actually changes (compare by value —
   // the list auto-refreshes every 12s and passes a new array reference each time)
   const rulesKey = JSON.stringify(rules);
-  useEffect(() => {
-    setDraft(rules);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [rulesKey]);
+
 
   // Close on outside click / Escape
   useEffect(() => {
@@ -136,7 +133,7 @@ export default function LeadsSortBuilder({ rules, onApply }: LeadsSortBuilderPro
       <button
         id="leads-sort-trigger"
         type="button"
-        onClick={() => setIsOpen((o) => !o)}
+        onClick={() => {setDraft(rules);setIsOpen(o=>!o)}}
         aria-expanded={isOpen}
         aria-haspopup="dialog"
         className={`inline-flex items-center gap-2 px-3 py-2 rounded-xl border text-xs font-sans font-bold transition-all whitespace-nowrap ${

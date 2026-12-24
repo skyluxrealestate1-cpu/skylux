@@ -14,15 +14,15 @@ export default function ActivityTimeline({ logs }: ActivityTimelineProps) {
   const { t, language } = useLanguage();
   const isArabic = language === "ar";
 
-  function formatActionTitle(action: string, metadata: any): string {
+  function formatActionTitle(action: string, metadata: Record<string,unknown>|null): string {
     if (isArabic) {
       switch (action) {
         case "lead.created":
           return "تم إنشاء الطلب عبر البوابة العامة";
         case "lead.status_changed":
-          return `تم تغيير المرحلة: ${translateLeadStatus(metadata?.from, true)} ← ${translateLeadStatus(metadata?.to, true)}`;
+          return `تم تغيير المرحلة: ${translateLeadStatus(String(metadata?.from??""), true)} ← ${translateLeadStatus(String(metadata?.to??""), true)}`;
         case "lead.priority_changed":
-          return `تم تغيير الأولوية: ${translateLeadPriority(metadata?.from, true)} ← ${translateLeadPriority(metadata?.to, true)}`;
+          return `تم تغيير الأولوية: ${translateLeadPriority(String(metadata?.from??""), true)} ← ${translateLeadPriority(String(metadata?.to??""), true)}`;
         case "lead.assigned":
           return `تم إسناد الطلب إلى: ${metadata?.assignedName || metadata?.assignedTo || t.admin.unassigned}`;
         case "lead.follow_up_updated":

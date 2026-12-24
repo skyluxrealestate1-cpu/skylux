@@ -15,7 +15,8 @@ interface PasswordVerifyModalProps {
   onCancel: () => void;
 }
 
-export default function PasswordVerifyModal({
+export default function PasswordVerifyModal(props:PasswordVerifyModalProps){return props.isOpen?<PasswordVerifyModalBody {...props}/>:null}
+function PasswordVerifyModalBody({
   isOpen,
   title,
   description,
@@ -31,13 +32,7 @@ export default function PasswordVerifyModal({
   const { language } = useLanguage();
   const isArabic = language === "ar";
 
-  useEffect(() => {
-    if (isOpen) {
-      setPassword("");
-      setError("");
-      setShowPassword(false);
-    }
-  }, [isOpen]);
+
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {

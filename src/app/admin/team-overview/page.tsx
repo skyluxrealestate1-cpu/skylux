@@ -13,9 +13,10 @@ interface DashboardProps {
 export default async function AdminDashboardPage({ searchParams }: DashboardProps) {
   const session = await getAdminSession();
   if (!session) redirect("/admin/login");
+  if(["HR","FINANCE"].includes(session.user.role))redirect("/admin/dashboard");
 
   const isManager =
-    session.user.role === "SUPER_ADMIN" || session.user.role === "DEV_ADMIN";
+    ["ADMIN","SUPER_ADMIN","DEV_ADMIN"].includes(session.user.role);
   const resolved = searchParams ? await searchParams : {};
   const period =
     resolved.period === "today" ||
