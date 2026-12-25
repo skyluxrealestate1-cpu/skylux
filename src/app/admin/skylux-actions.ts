@@ -26,12 +26,12 @@ import {
   type SkyLuxLostReason,
   type SkyLuxWhatsappTemplate,
 } from "@/db/schema";
-import { and, eq, inArray, ne } from "drizzle-orm";
+import { and, eq, inArray, ne, sql } from "drizzle-orm";
 import { requireAuth, requirePermission } from "@/lib/auth/permissions";
 import { logActivity } from "@/db/queries/activity";
 import { dispatchNotification } from "@/db/queries/notifications";
 import { pickNextRoundRobinAgent, getOrCreateSkyLuxSettings } from "@/db/queries/skylux";
-import { normalizeToSkyLuxStage, getSkyLuxStageDef, formatEgpShort } from "@/lib/skylux-stages";
+import { SKYLUX_STAGE_DEFINITIONS, normalizeToSkyLuxStage, getSkyLuxStageDef, formatEgpShort } from "@/lib/skylux-stages";
 import { checkStageGate, isTerminalStage } from "@/lib/stage-gates";
 import { getScopedTeamUserIds, normalizeSkyLuxRole } from "@/lib/rbac";
 import { validateEgyptOrIntlPhone, canonicalPhoneKey } from "@/lib/phone-validation";
@@ -707,14 +707,9 @@ export async function moveLeadStageAction(payload: {
     await assertLeadAccess(actor, lead);
 
     const target = payload.targetStage;
+    if (!SKYLUX_STAGE_DEFINITIONS.some(s => s.code === target)) throw Error("Invalid stage");
     if (
-      [
-        payload.eoiAmount,
-        payload.reservationAmount,
-        payload.commissionAmount,
-        payload.finalPrice,
-        payload.agentSharePercent,
-      ].some((n) => n !== undefined && (!Number.isFinite(n) || n < 0))
+      [payload.eoiAmount, payload.reservationAmount].some((n) => n !== undefined && (!Number.isFinite(n) || n < 0))
     )
       throw new Error("Invalid amount");
     const oldStage = normalizeToSkyLuxStage(lead.status);
@@ -787,37 +782,18 @@ export async function moveLeadStageAction(payload: {
     if(isDealStage && (rate==null || !Number.isFinite(commissionRate) || commissionRate<0 || commissionRate>100))
       throw Error("Set the developer commission rate first / حدد نسبة عمولة المطور أولاً");
     const unitListPrice = unitRow ? Number(unitRow.price) : Number(existingDeal?.unitPrice || 0);
-    const contractPrice =
-      target === "CONTRACT_SIGNED"
-        ? Number(payload.finalPrice ?? existingDeal?.unitPrice ?? unitListPrice)
-        : Number(existingDeal?.unitPrice || unitListPrice);
-    if (
-      isDealStage &&
-      contractPrice !== unitListPrice &&
-      contractPrice !== Number(existingDeal?.unitPrice) &&
-      (lead.assignedTo === actor.id || existingDeal?.agentUserId===actor.id || !["ADMIN", "MANAGER"].includes(normalizeSkyLuxRole(actor.role)))
-    )
-      throw new Error("Manager approval required for discounts");
+    // Only a separately approved discount can change the stored booking price.
+    const contractPrice = Number(existingDeal?.unitPrice ?? unitListPrice);
     const computedCommission = Math.round((contractPrice * commissionRate) / 100);
-    const agentShare =
-      payload.agentSharePercent !== undefined
-        ? payload.agentSharePercent
-        : Number(existingDeal?.agentSharePercent ?? settings.defaultAgentSharePercent);
-
-    if (
-      isDealStage &&
-      payload.agentSharePercent !== undefined &&
-      payload.agentSharePercent !== Number(existingDeal?.agentSharePercent ?? settings.defaultAgentSharePercent)
-    ) {
-      if (lead.assignedTo === actor.id || existingDeal?.agentUserId===actor.id || !["ADMIN", "MANAGER"].includes(normalizeSkyLuxRole(actor.role)))
-        throw new Error("Commission split requires independent manager approval");
-    }
-    if (
-      isDealStage &&
-      payload.commissionAmount !== undefined &&
-      Math.abs(payload.commissionAmount - computedCommission) > 0.5
-    )
-      throw new Error("Commission must match the configured rate");
+    const agentShare = Number(existingDeal?.agentSharePercent ?? settings.defaultAgentSharePercent);
+    if (existingDeal && !isDealStage && target !== "LOST")
+      throw Error("Cancel the active deal before returning to an earlier lead stage");
+    if (existingDeal?.dealStage === "CONTRACT_SIGNED" && !["COMMISSION_COLLECTED","LOST"].includes(target))
+      throw Error("A signed contract requires financial review");
+    if (target === "CONTRACT_SIGNED" && existingDeal?.dealStage !== "RESERVED")
+      throw Error("Reserve this deal before signing");
+    if (target === "COMMISSION_COLLECTED" && existingDeal?.dealStage !== "CONTRACT_SIGNED")
+      throw Error("Sign this deal before collecting commission");
     const merged = {
       area: clean(payload.area) ?? lead.area,
       unitType: clean(payload.unitType) ?? lead.unitType,
@@ -845,7 +821,7 @@ export async function moveLeadStageAction(payload: {
       contractDate: payload.contractDate ?? null,
       finalPrice: target === "CONTRACT_SIGNED" ? contractPrice : null,
       commissionAmount:
-        target === "COMMISSION_COLLECTED" ? (payload.commissionAmount ?? computedCommission) : null,
+        target === "COMMISSION_COLLECTED" ? computedCommission : null,
       agentSharePercent: agentShare,
       lostReason: payload.lostReason,
     });
@@ -892,7 +868,7 @@ export async function moveLeadStageAction(payload: {
       }
       if(existingDeal && (isDealStage || target==="LOST")){
         const [current]=await tx.select().from(financeContracts).where(eq(financeContracts.id,existingDeal.id)).for("update");
-        if(!current || current.unitPrice!==existingDeal.unitPrice || current.dealStage!==existingDeal.dealStage || current.status==="CANCELLED")throw Error("Deal changed. Refresh and retry.");
+        if(!current || current.commissionRate!==existingDeal.commissionRate || current.agentSharePercent!==existingDeal.agentSharePercent || current.unitPrice!==existingDeal.unitPrice || current.dealStage!==existingDeal.dealStage || current.status==="CANCELLED")throw Error("Deal changed. Refresh and retry.");
         await supersede(tx,current.id);
       }
       if (unitRow) {
@@ -1005,11 +981,7 @@ export async function moveLeadStageAction(payload: {
               status: contracted ? "CONTRACTED" : "RESERVED",
               unitPrice: String(contractPrice),
               commissionRate: String(commissionRate),
-              commissionAmount: String(
-                target === "COMMISSION_COLLECTED"
-                  ? (payload.commissionAmount ?? computedCommission)
-                  : computedCommission,
-              ),
+              commissionAmount: String(computedCommission),
               eoiAmount: payload.eoiAmount !== undefined ? String(payload.eoiAmount) : existingDeal.eoiAmount,
               reservationAmount:
                 payload.reservationAmount !== undefined
@@ -1076,7 +1048,7 @@ export async function moveLeadStageAction(payload: {
 
         // Commission collected → SkyLux brokerage revenue + agent commission accrual (awaits Admin approval)
         if (target === "COMMISSION_COLLECTED" && dealId) {
-          const totalComm = payload.commissionAmount ?? computedCommission;
+          const totalComm = computedCommission;
           await tx.insert(financeTransactions).values({
             referenceNo: `SLX-COM-${Date.now().toString().slice(-7)}`,
             type: "INCOME",
@@ -1120,19 +1092,19 @@ export async function moveLeadStageAction(payload: {
             ? `Marked Lost (Reason: ${payload.lostReason})`
             : `Moved stage from ${getSkyLuxStageDef(oldStage).labelEn} to ${stageDef.labelEn}${gate.usedOverride ? ` · Manager override: ${payload.overrideReason}` : ""}${payload.siteVisitFeedback ? ` · Feedback: ${payload.siteVisitFeedback}` : ""}`,
       });
-    });
-    await logActivity({
-      adminId: actor.id,
-      leadId: lead.id,
-      action: gate.usedOverride ? "lead.stage_override" : "lead.status_changed",
-      metadata: {
-        from: oldStage,
-        to: target,
-        lostReason: payload.lostReason || undefined,
-        overrideReason: gate.usedOverride ? payload.overrideReason : undefined,
-        unitCode: unitRow?.unitCode,
-        price: isDealStage ? contractPrice : undefined,
-      },
+      await tx.insert(activityLogs).values({
+        adminId: actor.id,
+        leadId: lead.id,
+        action: gate.usedOverride ? "lead.stage_override" : "lead.status_changed",
+        metadata: {
+          from: oldStage,
+          to: target,
+          lostReason: payload.lostReason || undefined,
+          overrideReason: gate.usedOverride ? payload.overrideReason : undefined,
+          unitCode: unitRow?.unitCode,
+          price: isDealStage ? contractPrice : undefined,
+        },
+      });
     });
 
     revalidateAllCrmPaths(lead.id, unitRow?.id);
@@ -1456,6 +1428,9 @@ export async function recordSkyLuxDealPaymentAction(payload: {
         .where(eq(financeContracts.id, deal.id))
         .for("update");
       if (!locked || locked.status === "CANCELLED") throw new Error("Inactive deal");
+      if (!["EOI","RESERVATION"].includes(payload.paymentKind) &&
+          !["CONTRACT_SIGNED","COMMISSION_COLLECTED"].includes(locked.dealStage))
+        throw Error("Contract payments require a signed deal");
       if (payload.paymentKind === "EOI") {
         await tx
           .update(financeContracts)
@@ -1507,54 +1482,6 @@ export async function recordSkyLuxDealPaymentAction(payload: {
     return { success: true };
   } catch (err) {
     return { success: false, error: err instanceof Error ? err.message : "Payment recording failed" };
-  }
-}
-
-export async function updateDealCommissionSplitAction(payload: {
-  dealId: number;
-  commissionRate: number;
-  agentSharePercent: number;
-}): Promise<ActionResult> {
-  try {
-    const { user: actor } = await requireAuth();
-    const [deal] = await db
-      .select()
-      .from(financeContracts)
-      .where(eq(financeContracts.id, payload.dealId))
-      .limit(1);
-    if (!deal) return { success: false, error: "Deal not found." };
-    await checkDealScope(actor, deal, "approve");
-
-    if (deal.agentUserId === actor.id || deal.dealStage === "COMMISSION_COLLECTED")
-      throw new Error("Cannot approve your own or a settled commission");
-    if ([payload.commissionRate, payload.agentSharePercent].some((n) => !Number.isFinite(n) || n < 0 || n > 100))
-      throw new Error("Enter percentages between 0 and 100");
-    const totalComm = (Number(deal.unitPrice || 0) * payload.commissionRate) / 100;
-
-    await db
-      .update(financeContracts)
-      .set({
-        commissionRate: String(payload.commissionRate),
-        commissionAmount: String(totalComm),
-        agentSharePercent: String(payload.agentSharePercent),
-      })
-      .where(eq(financeContracts.id, deal.id));
-
-    await logActivity({
-      adminId: actor.id,
-      leadId: deal.leadId || undefined,
-      action: "deal.commission_updated",
-      metadata: {
-        contractNo: deal.contractNo,
-        commissionRate: payload.commissionRate,
-        agentSharePercent: payload.agentSharePercent,
-      },
-    });
-
-    revalidateAllCrmPaths(deal.leadId || undefined);
-    return { success: true };
-  } catch (err) {
-    return { success: false, error: err instanceof Error ? err.message : "Commission update failed" };
   }
 }
 
@@ -1881,40 +1808,51 @@ export async function updateSkyLuxSettingsAction(payload: {
   try {
     const { user: actor } = await requireAuth();
     const role=normalizeSkyLuxRole(actor.role);
-    if(role!=="ADMIN" && !(role==="MANAGER"&&Object.keys(payload).every(k=>["roundRobinEnabled","skipAgentsOnLeave","autoReassignEnabled","autoReassignMinutes","whatsappTemplates"].includes(k))))throw Error("Forbidden");
+    if(role!=="ADMIN") throw Error("Forbidden");
     const rates=[...(payload.developerCommissions||[]).map(c=>c.commissionRate),payload.defaultAgentSharePercent];
     if(rates.some(rate=>rate!==undefined&&(!Number.isFinite(rate)||rate<0||rate>100)))throw Error("Invalid percentage");
     if(payload.autoReassignMinutes!==undefined&&(!Number.isInteger(payload.autoReassignMinutes)||payload.autoReassignMinutes<=0))throw Error("Invalid duration");
 
     const current = await getOrCreateSkyLuxSettings();
 
-    await db
-      .update(skyluxSettings)
-      .set({
-        roundRobinEnabled: payload.roundRobinEnabled ?? current.roundRobinEnabled,
-        roundRobinOrder: payload.roundRobinOrder ?? current.roundRobinOrder,
-        skipAgentsOnLeave: payload.skipAgentsOnLeave ?? current.skipAgentsOnLeave,
-        autoReassignEnabled: payload.autoReassignEnabled ?? current.autoReassignEnabled,
-        autoReassignMinutes: payload.autoReassignMinutes ?? current.autoReassignMinutes,
-        defaultAgentSharePercent:
-          payload.defaultAgentSharePercent !== undefined
-            ? String(payload.defaultAgentSharePercent)
-            : String(current.defaultAgentSharePercent),
-        lostReasons: payload.lostReasons ?? current.lostReasons,
-        whatsappTemplates: payload.whatsappTemplates ?? current.whatsappTemplates,
-        updatedAt: new Date(),
-      })
-      .where(eq(skyluxSettings.id, "default"));
+    await db.transaction(async tx => {
+      await tx
+        .update(skyluxSettings)
+        .set({
+          roundRobinEnabled: payload.roundRobinEnabled ?? current.roundRobinEnabled,
+          roundRobinOrder: payload.roundRobinOrder ?? current.roundRobinOrder,
+          skipAgentsOnLeave: payload.skipAgentsOnLeave ?? current.skipAgentsOnLeave,
+          autoReassignEnabled: payload.autoReassignEnabled ?? current.autoReassignEnabled,
+          autoReassignMinutes: payload.autoReassignMinutes ?? current.autoReassignMinutes,
+          defaultAgentSharePercent:
+            payload.defaultAgentSharePercent !== undefined
+              ? String(payload.defaultAgentSharePercent)
+              : String(current.defaultAgentSharePercent),
+          lostReasons: payload.lostReasons ?? current.lostReasons,
+          whatsappTemplates: payload.whatsappTemplates ?? current.whatsappTemplates,
+          updatedAt: new Date(),
+        })
+        .where(eq(skyluxSettings.id, "default"));
 
-    if (payload.developerCommissions) {
-      for (const dc of payload.developerCommissions) {
-        await db
-          .update(reDevelopers)
-          .set({ commissionRate: String(dc.commissionRate) })
-          .where(eq(reDevelopers.id, dc.developerId));
+      if (payload.developerCommissions) {
+        for (const dc of payload.developerCommissions) {
+          await tx
+            .update(reDevelopers)
+            .set({ commissionRate: String(dc.commissionRate) })
+            .where(eq(reDevelopers.id, dc.developerId));
+        }
       }
-    }
 
+      if (payload.developerCommissions?.length || payload.defaultAgentSharePercent !== undefined) {
+        await tx.execute(sql`UPDATE finance_contracts c
+          SET commission_rate=d.commission_rate,
+              commission_amount=round(c.unit_price*d.commission_rate/100),
+              agent_share_percent=s.default_agent_share_percent
+          FROM re_developers d, skylux_settings s
+          WHERE s.id='default' AND c.developer_id=d.id AND c.status <> 'CANCELLED'
+            AND c.deal_stage IN ('OFFER_EOI','RESERVED')`);
+      }
+    });
     if (payload.campaigns) {
       for (const camp of payload.campaigns) {
         if (camp.id) {

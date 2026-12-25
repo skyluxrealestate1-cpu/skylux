@@ -55,18 +55,10 @@ export default function FinanceDashboardClient({ data }: { data: FinanceDashboar
   const [showNewTxn, setShowNewTxn] = useState(false);
 
   const [contractForm, setContractForm] = useState({
-    clientName: "",
-    clientPhone: "",
-    projectName: "",
-    unitCode: "",
-    propertyType: "",
-    unitPrice: 0,
+    dealId: 0,
     downPayment: 0,
     installmentYears: 7,
     paymentPlan: "QUARTERLY",
-    brokerId: 0,
-    commissionRate: 0,
-    signedAt: new Intl.DateTimeFormat("en-CA",{timeZone:"Africa/Cairo"}).format(new Date()),
   });
 
   const [txnForm, setTxnForm] = useState({
@@ -113,7 +105,7 @@ export default function FinanceDashboardClient({ data }: { data: FinanceDashboar
     setBusyId("new-contract");
     const res = await createPropertyContractAction({
       ...contractForm,
-      brokerId: contractForm.brokerId || null,
+
     });
     setBusyId(null);
     if (res.success) {
@@ -121,8 +113,8 @@ export default function FinanceDashboardClient({ data }: { data: FinanceDashboar
       notify(
         "ok",
         isArabic
-          ? "تم إنشاء العقد وتوليد الأقساط وعمولة الوسيط تلقائياً!"
-          : "Contract created — installments, down payment ledger & broker commission auto-generated!"
+          ? "تم إنشاء جدول الأقساط"
+          : "Payment schedule created."
       );
       router.refresh();
     } else {
@@ -226,7 +218,7 @@ export default function FinanceDashboardClient({ data }: { data: FinanceDashboar
             className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#D4AF37] hover:bg-[#DEC164] text-[#0B1428] text-xs font-sans font-bold transition-all shadow-lg shadow-[#D4AF37]/20 cursor-pointer"
           >
             <Plus size={14} />
-            <span>{isArabic ? "عقد بيع جديد" : "New Property Contract"}</span>
+            <span>{isArabic ? "جدولة الأقساط" : "Schedule payments"}</span>
           </button>
         </div>
       </div>
@@ -411,8 +403,12 @@ export default function FinanceDashboardClient({ data }: { data: FinanceDashboar
                       </td>
                       <td className="py-3.5 px-4 text-end">
                         <div className="font-semibold text-ink">{c.brokerName}</div>
+                        {c.needsCommissionReview && <strong className="text-rose-600">
+                          {isArabic ? "راجع قيد العمولة وحصة الوسيط" : "Review commission ledger and broker accrual"}
+                        </strong>}
                         <div className="text-[10px] font-sans text-amber-700 dark:text-amber-400">
-                          {c.commissionRate}% ({fmtEgp(c.commissionAmount)})
+                          {isArabic ? "المطور" : "Developer"} {c.commissionRate}% ({fmtEgp(c.commissionAmount)})
+                          <br/>{isArabic ? "الوسيط" : "Broker"} {c.agentSharePercent}% ({fmtEgp(Math.round(Number(c.commissionAmount)*Number(c.agentSharePercent)/100))})
                         </div>
                       </td>
                     </tr>
@@ -704,44 +700,24 @@ export default function FinanceDashboardClient({ data }: { data: FinanceDashboar
             className="w-full max-w-lg rounded-2xl bg-surface border border-line p-6 space-y-4 shadow-2xl max-h-[90vh] overflow-y-auto"
           >
             <h3 className="text-base font-sans font-extrabold text-ink uppercase">
-              {isArabic ? "إنشاء عقد بيع وحدة وتوليد الأقساط" : "New Property Contract & Auto-Schedule"}
+              {isArabic ? "جدولة أقساط عقد موقّع" : "Schedule a signed deal"}
             </h3>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
               <label className="space-y-1">
-                <span className="text-muted font-sans">{isArabic ? "اسم المشتري *" : "Buyer Name *"}</span>
-                <input required value={contractForm.clientName} onChange={(e) => setContractForm({ ...contractForm, clientName: e.target.value })} className="w-full px-3 py-2 rounded-xl bg-input border border-line text-ink" />
+                <span>{isArabic ? "العقد الموقّع" : "Signed deal"}</span>
+                <select required className="field-input" value={contractForm.dealId || ""}
+                  onChange={e=>setContractForm({...contractForm,dealId:Number(e.target.value),downPayment:0})}>
+                  <option value="">{data.signedDeals.length ? "—" : isArabic ? "لا توجد عقود بدون جدول" : "No signed deals awaiting a schedule"}</option>
+                  {data.signedDeals.map(c=><option key={c.id} value={c.id}>{c.contractNo} · {c.clientName} · {c.unitCode} · {fmtEgp(c.unitPrice)}</option>)}
+                </select>
               </label>
-              <label className="space-y-1">
-                <span className="text-muted font-sans">{isArabic ? "الهاتف *" : "Buyer Phone *"}</span>
-                <input required value={contractForm.clientPhone} onChange={(e) => setContractForm({ ...contractForm, clientPhone: e.target.value })} className="w-full px-3 py-2 rounded-xl bg-input border border-line text-ink" />
+              <label>{isArabic ? "المقدم" : "Down payment"}
+                <input className="field-input" required type="number" min="0" step="0.01" value={contractForm.downPayment}
+                  onChange={e=>setContractForm({...contractForm,downPayment:Number(e.target.value)})}/>
               </label>
-              <label className="space-y-1">
-                <span className="text-muted font-sans">{isArabic ? "المشروع / الكمبوند *" : "Project / Compound *"}</span>
-                <input required value={contractForm.projectName} onChange={(e) => setContractForm({ ...contractForm, projectName: e.target.value })} className="w-full px-3 py-2 rounded-xl bg-input border border-line text-ink" />
-              </label>
-              <label className="space-y-1">
-                <span className="text-muted font-sans">{isArabic ? "كود الوحدة *" : "Unit Code *"}</span>
-                <select className="field-input" required value={contractForm.unitCode} onChange={e=>{
-                  const unit=data.availableUnits.find(u=>u.code===e.target.value);
-                  setContractForm(prev=>({...prev,unitCode:unit?.code||"",unitPrice:Number(unit?.price||0),projectName:unit?.project||"",propertyType:unit?.type||"",commissionRate:Number(unit?.rate||0),downPayment:0}));
-                }}><option value="">—</option>{data.availableUnits.map(u=><option key={u.code} value={u.code}>{u.code} · {u.project}</option>)}</select>
-              </label>
-              <label className="space-y-1">
-                <span className="text-muted font-sans">{isArabic ? "سعر الوحدة (ج.م)" : "Unit Price (EGP)"}</span>
-                <input type="number" required readOnly value={contractForm.unitPrice||""} onChange={(e) => setContractForm({ ...contractForm, unitPrice: Number(e.target.value) })} className="w-full px-3 py-2 rounded-xl bg-input border border-line text-ink" />
-              </label>
-              <label className="space-y-1">
-                <span className="text-muted font-sans">{isArabic ? "المقدم (ج.م)" : "Down Payment (EGP)"}</span>
-                <input type="number" required value={contractForm.downPayment} onChange={(e) => setContractForm({ ...contractForm, downPayment: Number(e.target.value) })} className="w-full px-3 py-2 rounded-xl bg-input border border-line text-ink" />
-              </label>
-              <label className="space-y-1">
-                <span className="text-muted font-sans">{isArabic ? "الوسيط المسؤول" : "Sales Broker"}</span>
-                <SkySelect value={contractForm.brokerId} onChange={(e) => setContractForm({ ...contractForm, brokerId: Number(e.target.value) })} className="w-full px-3 py-2 rounded-xl bg-input border border-line text-ink">
-                  <option value={0}>Direct Sales</option>
-                  {data.brokers.map((b) => (
-                    <option key={b.id} value={b.id}>{b.fullName} ({b.commissionRate}%)</option>
-                  ))}
-                </SkySelect>
+              <label>{isArabic ? "عدد السنوات" : "Years"}
+                <input className="field-input" required type="number" min="1" max="50" value={contractForm.installmentYears}
+                  onChange={e=>setContractForm({...contractForm,installmentYears:Number(e.target.value)})}/>
               </label>
               <label className="space-y-1">
                 <span className="text-muted font-sans">{isArabic ? "خطة الأقساط" : "Payment Plan"}</span>
@@ -756,7 +732,7 @@ export default function FinanceDashboardClient({ data }: { data: FinanceDashboar
             <div className="flex justify-end gap-2 pt-2">
               <button type="button" onClick={() => setShowNewContract(false)} className="px-4 py-2 rounded-xl bg-chip text-ink text-xs font-sans cursor-pointer">{isArabic ? "إلغاء" : "Cancel"}</button>
               <button type="submit" disabled={busyId === "new-contract"} className="px-5 py-2 rounded-xl bg-[#D4AF37] hover:bg-[#DEC164] text-[#0B1428] text-xs font-sans font-bold cursor-pointer">
-                {busyId === "new-contract" ? "..." : isArabic ? "إنشاء العقد والأقساط" : "Create Contract"}
+                {busyId === "new-contract" ? "..." : isArabic ? "حفظ الأقساط" : "Save schedule"}
               </button>
             </div>
           </form>

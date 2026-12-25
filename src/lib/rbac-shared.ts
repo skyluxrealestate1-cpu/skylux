@@ -79,7 +79,6 @@ export function getRoleDefaultPermissions(role: AdminRole | string): Permission[
         "leads.change_status",
         "leads.change_priority",
         "leads.add_notes",
-        "analytics.view",
         "units.view",
         "deals.view",
         "deals.manage",
@@ -102,14 +101,9 @@ export function getRoleDefaultPermissions(role: AdminRole | string): Permission[
         "payroll.prepare",
         "payroll.process",
         "commissions.view",
-        "admins.view",
-        "admins.create",
-        "admins.update",
-        "export.execute",
       ];
     case "FINANCE":
       return [
-        "analytics.view",
         "units.view",
         "deals.view",
         "deals.payments",
@@ -146,7 +140,7 @@ export function canAccessModule(
     case "leads":
       return ["ADMIN", "MANAGER", "SALES", "AGENT"].includes(norm);
     case "analytics":
-      return ["ADMIN", "MANAGER", "SALES", "FINANCE"].includes(norm);
+      return ["ADMIN", "MANAGER"].includes(norm);
     case "units":
       return ["ADMIN", "MANAGER", "SALES", "AGENT", "FINANCE"].includes(norm);
     case "deals":
@@ -158,11 +152,11 @@ export function canAccessModule(
     case "commissions":
       return ["ADMIN", "MANAGER", "SALES", "AGENT", "HR", "FINANCE"].includes(norm);
     case "staff":
-      return ["ADMIN", "MANAGER", "HR"].includes(norm);
+      return ["ADMIN", "MANAGER"].includes(norm);
     case "audit":
       return norm==="ADMIN";
     case "backups": return norm==="ADMIN";
-    case "settings": return norm==="ADMIN" || norm==="MANAGER";
+    case "settings": return norm==="ADMIN";
   }
 }
 

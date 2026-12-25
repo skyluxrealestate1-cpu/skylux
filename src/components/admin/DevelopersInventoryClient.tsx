@@ -422,8 +422,8 @@ export default function DevelopersInventoryClient({
                 <UserCheck size={10} />
                 <span>
                   {isArabic
-                    ? "وضع المبيعات (اضغط على أي شقة لتحديدها كمباعة)"
-                    : "Sales View • Click Available Unit to Mark Sold"}
+                    ? "عرض فقط"
+                    : "View only"}
                 </span>
               </span>
             )}
@@ -859,7 +859,7 @@ export default function DevelopersInventoryClient({
                 <div className="flex items-center gap-2">
                   <span className="w-3.5 h-3.5 rounded bg-emerald-500/25 border-2 border-emerald-500" />
                   <span className="text-ink font-semibold">
-                    {isArabic ? "متاح للبيع (اضغط لاختيار خطة السداد والبيع)" : "Available (Click to Choose Plan & Mark Sold)"}
+                    {isArabic ? "متاح للبيع" : "Available"}
                   </span>
                 </div>
                 <div className="flex items-center gap-2">

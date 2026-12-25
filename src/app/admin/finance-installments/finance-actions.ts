@@ -5,7 +5,7 @@ import { db } from "@/db";
 import {
   financeContracts,
   reUnits,
-  reDevelopers,
+  businessRequests,
   hrEmployees,
   financeInstallments,
   financeCommissions,
@@ -27,89 +27,52 @@ async function requireFinanceSession() {
 }
 
 export async function createPropertyContractAction(input: {
-  clientName: string;
-  clientPhone: string;
-  projectName: string;
-  unitCode: string;
-  propertyType: string;
-  unitPrice: number;
+  dealId: number;
   downPayment: number;
   installmentYears: number;
   paymentPlan: string;
-  brokerId?: number | null;
-  commissionRate: number;
-  signedAt: string;
 }) {
   try {
     const session = await requireFinanceSession();
-    const unitPrice = Number(input.unitPrice || 0);
-    const downPayment = Number(input.downPayment || 0);
-    const contractNo = `CNT-${Date.now()}`;
-
-    if (
-      !Number.isFinite(unitPrice) ||
-      unitPrice <= 0 ||
-      !Number.isFinite(downPayment) ||
-      downPayment < 0 ||
-      downPayment > unitPrice ||
-      !Number.isInteger(input.installmentYears) ||
-      input.installmentYears < 0 ||
-      input.installmentYears > 50
-    )
-      throw new Error("Invalid price or term");
-    if (input.paymentPlan === "CASH" && downPayment !== unitPrice)
-      throw new Error("Cash sale requires payment in full");
+    const downPayment = Number(input.downPayment);
     const contract = await db.transaction(async (tx) => {
-      const [unit] = await tx
-        .select()
-        .from(reUnits)
-        .where(eq(reUnits.unitCode, input.unitCode.trim().toUpperCase()))
-        .for("update");
-      if (!unit || unit.status !== "AVAILABLE") throw new Error("Select an available inventory unit");
-      if (Number(unit.price) !== unitPrice) throw new Error("Use the approved inventory price");
-      const [developer] = await tx.select().from(reDevelopers).where(eq(reDevelopers.id, unit.developerId));
-      const commissionRate = Number(developer?.commissionRate);
-      if (!Number.isFinite(commissionRate) || commissionRate < 0 || commissionRate > 100)
-        throw Error("Invalid developer commission rate");
-      const commissionAmount = Math.round((unitPrice * commissionRate) / 100);
-      const [employee] = input.brokerId
-        ? await tx.select().from(hrEmployees).where(eq(hrEmployees.id, input.brokerId))
-        : [];
-      if (input.brokerId && !employee) throw new Error("Invalid broker");
-      const [contract] = await tx
-        .insert(financeContracts)
-        .values({
-          contractNo,
-          unitId: unit.id,
-          developerId: unit.developerId,
-          dealStage: "CONTRACT_SIGNED",
-          agentUserId: employee?.userId,
-          agentName: employee?.fullName,
-          clientName: input.clientName.trim(),
-          clientPhone: input.clientPhone.trim(),
-          projectName: input.projectName.trim(),
-          unitCode: input.unitCode.trim().toUpperCase(),
-          propertyType: input.propertyType,
-          unitPrice: unitPrice.toFixed(2),
-          downPayment: downPayment.toFixed(2),
-          installmentYears: Math.max(1, Number(input.installmentYears || 5)),
-          paymentPlan: input.paymentPlan || "QUARTERLY",
-          brokerId: input.brokerId || null,
-          commissionRate: commissionRate.toFixed(2),
-          commissionAmount: commissionAmount.toFixed(2),
-          status: "CONTRACTED",
-          signedAt: input.signedAt || new Date().toISOString().split("T")[0],
-        })
-        .returning();
-
-      // Auto-generate installment schedule (Down Payment + next 4 upcoming installments for clean demo visibility)
+      const [contract] = await tx.select().from(financeContracts)
+        .where(eq(financeContracts.id,input.dealId)).for("update");
+      if (!contract?.leadId || !contract.unitId || contract.dealStage !== "CONTRACT_SIGNED" || contract.status !== "CONTRACTED")
+        throw Error("Select a signed deal");
+      const [linked] = await tx.select({id:businessRequests.id}).from(businessRequests)
+        .innerJoin(reUnits,eq(reUnits.id,businessRequests.linkedUnitId))
+        .where(and(eq(businessRequests.id,contract.leadId),eq(businessRequests.status,"CONTRACT_SIGNED"),
+          eq(reUnits.id,contract.unitId),eq(reUnits.unitCode,contract.unitCode)));
+      if (!linked) throw Error("Lead and contract must match");
+      const [existing] = await tx.select({id:financeInstallments.id}).from(financeInstallments)
+        .where(eq(financeInstallments.contractId,contract.id)).limit(1);
+      if (existing) throw Error("Payment schedule already exists");
+      const unitPrice = Number(contract.unitPrice);
+      if (!["CASH","MONTHLY","QUARTERLY","SEMI_ANNUAL"].includes(input.paymentPlan)) throw Error("Invalid plan");
+      if (
+        !Number.isFinite(unitPrice) ||
+        unitPrice <= 0 ||
+        !Number.isFinite(downPayment) ||
+        downPayment < 0 ||
+        downPayment > unitPrice ||
+        !Number.isInteger(input.installmentYears) ||
+        input.installmentYears < 1 ||
+        input.installmentYears > 50
+      )
+        throw new Error("Invalid price or term");
+      if (input.paymentPlan === "CASH" && downPayment !== unitPrice)
+        throw new Error("Cash sale requires payment in full");
+      await tx.update(financeContracts).set({downPayment:downPayment.toFixed(2),
+        installmentYears:input.installmentYears,paymentPlan:input.paymentPlan})
+        .where(eq(financeContracts.id,contract.id));
       const remaining = Math.max(0, unitPrice - downPayment);
       const periodsPerYear = input.paymentPlan === "MONTHLY" ? 12 : input.paymentPlan === "SEMI_ANNUAL" ? 2 : 4;
       const totalInstallments =
         input.paymentPlan === "CASH" ? 0 : Math.max(1, input.installmentYears) * periodsPerYear;
       const perInstallment = totalInstallments > 0 ? Math.floor((remaining * 100) / totalInstallments) / 100 : 0;
 
-      const baseDate = new Date(input.signedAt || Date.now());
+      const baseDate = new Date(contract.signedAt);
       const scheduleRows = [
         {
           contractId: contract.id,
@@ -166,41 +129,10 @@ export async function createPropertyContractAction(input: {
         });
       }
 
-      // Auto-accrue Broker Commission
-      if (input.brokerId && commissionAmount > 0) {
-        await tx.insert(financeCommissions).values({
-          contractId: contract.id,
-          employeeId: input.brokerId,
-          dealValue: unitPrice.toFixed(2),
-          ratePercent: commissionRate.toFixed(2),
-          commissionAmount: commissionAmount.toFixed(2),
-          milestoneStage: "ON_CONTRACT",
-          status: "ACCRUED",
-        });
-      }
-
       await tx.insert(activityLogs).values({
-        adminId: session.user.id,
-        action: "finance.contract_created",
-        metadata: {
-          contractNo: contract.contractNo,
-          projectName: contract.projectName,
-          unitCode: contract.unitCode,
-          unitPrice,
-          commissionAmount,
-        },
+        adminId:session.user.id, leadId:contract.leadId, action:"finance.schedule_created",
+        metadata:{contractNo:contract.contractNo,unitCode:contract.unitCode,downPayment}
       });
-
-      await tx
-        .update(reUnits)
-        .set({
-          status: "SOLD",
-          buyerName: contract.clientName,
-          soldAt: new Date(),
-          soldByUserId: employee?.userId,
-          soldByName: employee?.fullName,
-        })
-        .where(eq(reUnits.id, unit.id));
       return contract;
     });
     revalidatePath("/admin/finance-installments");
@@ -231,7 +163,7 @@ export async function recordInstallmentPaymentAction(installmentId: number) {
         .where(eq(financeContracts.id, inst.contractId))
         .limit(1);
 
-      if (!contract || contract.status === "CANCELLED") throw Error("Inactive contract");
+      if (!contract || contract.status === "CANCELLED" || !["CONTRACT_SIGNED","COMMISSION_COLLECTED"].includes(contract.dealStage)) throw Error("Inactive contract");
       await tx
         .update(financeInstallments)
         .set({

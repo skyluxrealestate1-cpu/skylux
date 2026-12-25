@@ -22,7 +22,6 @@ import {
   createSkyLuxDealAction,
   attachDealDocumentAction,
   recordSkyLuxDealPaymentAction,
-  updateDealCommissionSplitAction,
   advanceSkyLuxDealStageAction,
   cancelSkyLuxDealAction,
 } from "@/app/admin/skylux-actions";
@@ -103,7 +102,7 @@ export default function DealsClient({ data, isManager,external,canUpload,viewerI
     null;
 
   const [modal, setModal] = useState<
-    null | "NEW_DEAL" | "UPLOAD_DOC" | "PAYMENT" | "COMMISSION" | "CANCEL"
+    null | "NEW_DEAL" | "UPLOAD_DOC" | "PAYMENT" | "CANCEL"
   >(null);
   const [busy, setBusy] = useState(false);
   const [toast, setToast] = useState("");
@@ -129,9 +128,6 @@ export default function DealsClient({ data, isManager,external,canUpload,viewerI
   const [payMethod, setPayMethod] = useState("BANK_TRANSFER");
   const [payDate, setPayDate] = useState(new Date().toISOString().slice(0, 10));
 
-  // Commission Split form
-  const [commRate, setCommRate] = useState(String(deal?.commRate ?? ""));
-  const [agentPct, setAgentPct] = useState(String(deal?.agentSharePct || 40));
 
   // Cancel reason
   const [cancelReason, setCancelReason] = useState("");
@@ -205,24 +201,6 @@ export default function DealsClient({ data, isManager,external,canUpload,viewerI
     if (res.success) {
       setModal(null);
       setToast("Buyer payment recorded on deal & ledger.");
-      router.refresh();
-    }
-  };
-
-  const handleSaveCommission = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!deal) return;
-    setBusy(true);
-    const res = await updateDealCommissionSplitAction({
-      dealId: deal.id,
-      commissionRate: Number(commRate),
-      agentSharePercent: Number(agentPct),
-    });
-    setBusy(false);
-    if (!res.success) {setToast(res.error||"Unable to save");return;}
-    if (res.success) {
-      setModal(null);
-      setToast("Commission split updated.");
       router.refresh();
     }
   };
@@ -333,8 +311,6 @@ export default function DealsClient({ data, isManager,external,canUpload,viewerI
                 type="button"
                 onClick={() => {
                   setSelectedDealId(d.id);
-                  setCommRate(String(d.commRate));
-                  setAgentPct(String(d.agentSharePct));
                 }}
                 className={`w-full text-start p-4 rounded-2xl border transition-all ${
                   isActive
@@ -481,7 +457,7 @@ export default function DealsClient({ data, isManager,external,canUpload,viewerI
                   {/* 2 Record payment */}
                   {["ADMIN","FINANCE"].includes(role)&&(<button
                     type="button"
-                    onClick={() => setModal("PAYMENT")}
+                    onClick={() => { setPayKind("EOI"); setModal("PAYMENT"); }}
                     className="px-4 py-2.5 rounded-xl bg-chip hover:bg-chip-hover text-xs font-bold text-ink inline-flex items-center gap-2"
                   >
                     <span className="w-5 h-5 rounded-full bg-[#D4AF37] text-[#0B1428] text-[10px] font-bold flex items-center justify-center">
@@ -491,18 +467,7 @@ export default function DealsClient({ data, isManager,external,canUpload,viewerI
                     <span>{isAr ? "تسجيل دفعة" : "Record payment"}</span>
                   </button>)}
 
-                  {/* 3 Commission split */}
-                  {isManager&&deal.agentUserId!==viewerId&&deal.dealStage!=="COMMISSION_COLLECTED"&&(<button
-                    type="button"
-                    onClick={() => {setCommRate(String(deal.commRate));setAgentPct(String(deal.agentSharePct));setModal("COMMISSION")}}
-                    className="px-4 py-2.5 rounded-xl bg-chip hover:bg-chip-hover text-xs font-bold text-ink inline-flex items-center gap-2"
-                  >
-                    <span className="w-5 h-5 rounded-full bg-[#D4AF37] text-[#0B1428] text-[10px] font-bold flex items-center justify-center">
-                      3
-                    </span>
-                    <PieChart size={13} />
-                    <span>{isAr ? "توزيع العمولة" : "Commission split"}</span>
-                  </button>)}
+
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2.5">
@@ -605,7 +570,7 @@ export default function DealsClient({ data, isManager,external,canUpload,viewerI
               </form>
             )}
 
-            {modal === "PAYMENT" && (
+            {modal === "PAYMENT" && deal && (
               <form onSubmit={handleSavePayment} className="space-y-4">
                 <h3 className="font-serif-lux text-2xl font-bold text-ink">{isAr?"تسجيل دفعة المشتري":"Record buyer payment"}</h3>
                 <SkySelect
@@ -623,8 +588,10 @@ export default function DealsClient({ data, isManager,external,canUpload,viewerI
                 >
                   <option value="EOI">{isAr?"دفعة إبداء الاهتمام":"EOI Payment"}</option>
                   <option value="RESERVATION">{isAr?"دفعة الحجز للمطور":"Developer Reservation Payment"}</option>
+                  {["CONTRACT_SIGNED","COMMISSION_COLLECTED"].includes(deal.dealStage) && <>
                   <option value="CONTRACT_DOWNPAYMENT">{isAr?"مقدم التعاقد":"Contract Down Payment"}</option>
                   <option value="INSTALLMENT">{isAr?"تحصيل قسط":"Installment Collection"}</option>
+                  </>}
                 </SkySelect>
                 <input
                   type="number"
@@ -655,67 +622,6 @@ export default function DealsClient({ data, isManager,external,canUpload,viewerI
                   <button type="submit" disabled={busy} className="btn-lux-gold px-5 py-2 text-xs">
                     {isAr?"حفظ الدفعة":"Save payment"}
                   </button>
-                </div>
-              </form>
-            )}
-
-            {modal === "COMMISSION" && deal && (
-              <form onSubmit={handleSaveCommission} className="space-y-4">
-                <h3 className="font-serif-lux text-2xl font-bold text-ink">{isAr?"توزيع العمولة":"Commission split"}</h3>
-                <div>
-                  <label className="block text-xs font-semibold text-muted mb-1">
-                    {isAr?"نسبة عمولة المطور (%)":"Developer commission rate (%)"}
-                  </label>
-                  <input
-                    type="number"
-                    step="0.1"
-                    disabled={!isManager}
-                    value={commRate}
-                    onChange={(e) => setCommRate(e.target.value)}
-                    className="field-input !py-2"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-muted mb-1">
-                    {isAr?"نسبة المستشار":"Agent share"} ({deal.agentName || "—"}) %
-                  </label>
-                  <input
-                    type="number"
-                    step="1"
-                    disabled={!isManager}
-                    value={agentPct}
-                    onChange={(e) => setAgentPct(e.target.value)}
-                    className="field-input !py-2"
-                  />
-                </div>
-                <div className="p-3.5 rounded-xl bg-page/70 border border-line text-xs space-y-1">
-                  <div>
-                    {isAr?"إجمالي عمولة المطور:":"Total from developer:"}{" "}
-                    <strong>
-                      EGP {Math.round((deal.unitPriceNum * Number(commRate || 0)) / 100).toLocaleString()}
-                    </strong>
-                  </div>
-                  <div>
-                    {isAr?"مستحقات المستشار:":"Agent payout:"}{" "}
-                    <strong>
-                      EGP{" "}
-                      {Math.round(
-                        (((deal.unitPriceNum * Number(commRate || 0)) / 100) *
-                          Number(agentPct || 0)) /
-                          100
-                      ).toLocaleString()}
-                    </strong>
-                  </div>
-                </div>
-                <div className="flex justify-end gap-2">
-                  <button type="button" onClick={() => setModal(null)} className="px-4 py-2 rounded-xl bg-chip text-xs font-semibold">
-                    {isAr?"إغلاق":"Close"}
-                  </button>
-                  {isManager && (
-                    <button type="submit" disabled={busy} className="btn-lux-gold px-5 py-2 text-xs">
-                      {isAr?"حفظ التوزيع":"Save split"}
-                    </button>
-                  )}
                 </div>
               </form>
             )}

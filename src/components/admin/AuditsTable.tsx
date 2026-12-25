@@ -117,7 +117,7 @@ export default function AuditsTable({
                           {log.leadRequestId || (isArabic ? `طلب #${log.leadId}` : `Lead #${log.leadId}`)}
                         </span>
                       ) : (
-                        <span className="text-faint">—</span>
+                        <span className="text-faint">{String(log.metadata?.requestId || log.metadata?.leadId || "—")}</span>
                       )}
                     </td>
 

@@ -1,8 +1,8 @@
 import { StaffLabel, TransferPortfolio } from "@/components/admin/StaffTools";
-import { getScopedTeamUserIds } from "@/lib/rbac";
+import { canAccessModule, getScopedTeamUserIds } from "@/lib/rbac";
 import React from "react";
 import { listAdmins } from "@/db/queries/admins";
-import { getAdminSession, hasPermission } from "@/lib/auth/permissions";
+import { getAdminSession } from "@/lib/auth/permissions";
 import AdminRowActions from "@/components/admin/AdminRowActions";
 import CreateAdminModal from "@/components/admin/CreateAdminModal";
 import { ShieldCheck, User, Mail, Calendar, KeyRound } from "lucide-react";
@@ -16,19 +16,7 @@ export default async function AdminsPage() {
 
   const isSuper =
     session.user.role === "ADMIN" || session.user.role === "SUPER_ADMIN" || session.user.role === "DEV_ADMIN";
-  const canViewAdmins =
-    session.user.role === "MANAGER" ||
-    session.user.role === "HR" ||
-    isSuper ||
-    hasPermission(session.user, "admins.view");
-
-  if (!canViewAdmins) {
-    return (
-      <div className="p-12 text-center text-xs text-rose-400 font-sans">
-        Access Denied: You do not have permission to manage admin users.
-      </div>
-    );
-  }
+  if (session.isDeactivated || !canAccessModule(session.user.role,"staff")) redirect("/admin/dashboard");
 
   const scope = session.user.role === "MANAGER" ? await getScopedTeamUserIds(session.user) : null;
   const admins = (await listAdmins()).filter((a) => !scope || scope.includes(a.id));
@@ -51,7 +39,7 @@ export default async function AdminsPage() {
           </p>
         </div>
 
-        {(isSuper || session.user.role === "HR") && (
+        {isSuper && (
           <CreateAdminModal
             allowAdmin={isSuper}
             managers={admins

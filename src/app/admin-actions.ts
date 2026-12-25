@@ -379,12 +379,6 @@ export async function deleteLeadAction(leadId: number): Promise<ActionResult> {
 
     await deleteBusinessRequest(leadId, user.id);
 
-    await logActivity({
-      adminId: user.id,
-      action: "lead.archived", leadId,
-      metadata: { requestId: lead.requestId, companyName: lead.companyName },
-    });
-
     revalidatePath("/admin/leads");
     revalidatePath("/admin/dashboard");
     return { success: true };
@@ -572,11 +566,11 @@ export async function createAdminUserAction(data: {
 }): Promise<ActionResult> {
   try {
     const { user: currentUser } = await requireAuth();
-    if (!["ADMIN","DEV_ADMIN","SUPER_ADMIN","HR"].includes(currentUser.role)) throw new Error("Forbidden");
+    if (!["ADMIN","DEV_ADMIN","SUPER_ADMIN"].includes(currentUser.role)) throw new Error("Forbidden");
     const cleanEmail = data.email.trim().toLowerCase();
     const cleanName = data.name.trim();
     const assignedRole=data.role||"SALES";
-    if (!["ADMIN","MANAGER","SALES","AGENT","HR","FINANCE"].includes(assignedRole) || (currentUser.role==="HR" && assignedRole==="ADMIN")) throw new Error("Invalid role");
+    if (!["ADMIN","MANAGER","SALES","AGENT","HR","FINANCE"].includes(assignedRole)) throw new Error("Invalid role");
     if (!cleanName || !cleanEmail) {
       return { success: false, error: "Staff name and valid Gmail address are required." };
     }
@@ -987,38 +981,6 @@ export async function autoConfirmStaffUserAction(email: string): Promise<ActionR
   }
 }
 
-/**
- * 1-Click Demo Login Action for Client Showcases
- */
-export async function demoQuickLoginAction(email: string): Promise<ActionResult> {
-  try {
-    const cleanEmail = email.trim().toLowerCase();
-    const { DEMO_ALLOWED_EMAILS } = await import("@/lib/rbac-shared");
-
-    if (!(DEMO_ALLOWED_EMAILS as readonly string[]).includes(cleanEmail)) {
-      return { success: false, error: "Unauthorized demo account." };
-    }
-
-    const { cookies } = await import("next/headers");
-    const cookieStore = await cookies();
-    cookieStore.set("crm_demo_user_email", cleanEmail, {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === "production",
-      sameSite: "lax",
-      path: "/",
-      maxAge: 60 * 60 * 24 * 7, // 7 days
-    });
-
-    return { success: true };
-  } catch (err: unknown) {
-    const msg = err instanceof Error ? err.message : "Quick login failed.";
-    return { success: false, error: msg };
-  }
-}
-
-/**
- * Log out admin and clear demo session cookie
- */
 export async function logoutAdminAction(): Promise<ActionResult> {
   try {
     const { cookies } = await import("next/headers");

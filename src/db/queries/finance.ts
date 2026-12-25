@@ -1,14 +1,15 @@
 import { db } from "@/db";
 import {
-  financeContracts,reUnits,reDevelopers,
+  financeContracts,
   financeInstallments,
   financeCommissions,
   financeTransactions,
   hrEmployees,
 } from "@/db/schema";
-import { and, eq, ne, desc } from "drizzle-orm";
+import { and, inArray, ne, desc } from "drizzle-orm";
 
 export type FinanceContract = typeof financeContracts.$inferSelect & {
+  needsCommissionReview: boolean;
   brokerName: string;
   installments: (typeof financeInstallments.$inferSelect)[];
 };
@@ -43,7 +44,7 @@ export interface ExpenseSlice {
 }
 
 export interface FinanceDashboardData {
-  availableUnits:{code:string;price:string;project:string|null;type:string|null;rate:string|null}[];
+  signedDeals: FinanceContract[];
   summary: {
     grossSalesVolume: number;
     totalCollectedRevenue: number;
@@ -66,14 +67,13 @@ export interface FinanceDashboardData {
 export async function getFinanceDashboardData(): Promise<FinanceDashboardData> {
   const [rawContracts, allInstallments, allCommissions, transactions, employees] =
     await Promise.all([
-      db.select().from(financeContracts).where(and(ne(financeContracts.status, "CANCELLED"), ne(financeContracts.dealStage, "CANCELLED"))).orderBy(desc(financeContracts.createdAt)),
+      db.select().from(financeContracts).where(and(ne(financeContracts.status, "CANCELLED"), inArray(financeContracts.dealStage, ["CONTRACT_SIGNED","COMMISSION_COLLECTED"]))).orderBy(desc(financeContracts.createdAt)),
       db.select().from(financeInstallments).orderBy(financeInstallments.dueDate, financeInstallments.installmentNo),
       db.select().from(financeCommissions).orderBy(desc(financeCommissions.createdAt)),
       db.select().from(financeTransactions).orderBy(desc(financeTransactions.transactionDate), desc(financeTransactions.id)),
       db.select().from(hrEmployees),
     ]);
 
-  const availableUnits=await db.select({code:reUnits.unitCode,price:reUnits.price,project:reUnits.areaName,type:reUnits.unitType,rate:reDevelopers.commissionRate}).from(reUnits).leftJoin(reDevelopers,eq(reUnits.developerId,reDevelopers.id)).where(eq(reUnits.status,"AVAILABLE"));
   const empMap = new Map(employees.map((e) => [e.id, e]));
   const activeIds = new Set(rawContracts.map(c => c.id));
   const rawInstallments = allInstallments.filter(i => activeIds.has(i.contractId));
@@ -89,6 +89,12 @@ export async function getFinanceDashboardData(): Promise<FinanceDashboardData> {
 
   const contracts: FinanceContract[] = rawContracts.map((c) => ({
     ...c,
+    needsCommissionReview: c.dealStage === "COMMISSION_COLLECTED" && (
+      !transactions.some(t => t.unitTag === c.unitCode && t.category === "BROKERAGE_FEE" &&
+        t.status === "CLEARED" && Number(t.amount) === Number(c.commissionAmount)) ||
+      (Boolean(c.brokerId) && !rawCommissions.some(f => f.contractId === c.id &&
+        f.employeeId === c.brokerId && Number(f.commissionAmount) === Math.round(Number(c.commissionAmount)*Number(c.agentSharePercent)/100)))
+    ),
     brokerName: c.brokerId ? empMap.get(c.brokerId)?.fullName || "Direct Sales" : "Direct Sales",
     installments: installmentsByContract.get(c.id) || [],
   }));
@@ -188,7 +194,7 @@ export async function getFinanceDashboardData(): Promise<FinanceDashboardData> {
       accruedCommissions,
       pdcInHandTotal,
     },
-    availableUnits,contracts,
+    signedDeals: contracts.filter(c => c.dealStage === "CONTRACT_SIGNED" && c.leadId && c.unitId && !c.installments.length),contracts,
     installments,
     commissions,
     transactions,

@@ -27,7 +27,7 @@ export function adminNavigation(role: string | undefined, permissions: string[] 
     { labelEn: "Buyer Inquiries", labelAr: "استفسارات المشترين", href: "/admin/buyer-inquiries", icon: Inbox, show: isAdmin && process.env.NEXT_PUBLIC_SHOW_BUYER_INQUIRIES === "true" },
     { labelEn: "Audit Trail", labelAr: "سجل التدقيق", href: "/admin/audit-trail", icon: History, show: canAccessModule(role, "audit") },
     { labelEn: "Notification Audit", labelAr: "سجل الإشعارات", href: "/admin/notification-audit", icon: Bell, show: isAdmin },
-    { labelEn: "Staff & Permissions", labelAr: "الموظفون والصلاحيات", href: "/admin/staff-permissions", icon: ShieldCheck, show: canAccessModule(role, "staff") || permissions.includes("admins.view") },
+    { labelEn: "Staff & Permissions", labelAr: "الموظفون والصلاحيات", href: "/admin/staff-permissions", icon: ShieldCheck, show: canAccessModule(role, "staff") },
     { labelEn: "Backups", labelAr: "النسخ الاحتياطي", href: "/admin/backups", icon: DatabaseBackup, show: canAccessModule(role, "backups") },
     { labelEn: "Subscription", labelAr: "إدارة الترخيص", href: "/admin/subscription", icon: KeyRound, show: role === "DEV_ADMIN" },
     { labelEn: "Settings", labelAr: "الإعدادات", href: "/admin/settings", icon: Settings, show: canAccessModule(role, "settings") },

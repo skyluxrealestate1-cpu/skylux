@@ -130,12 +130,9 @@ export default function LeadDetailClient({
     lead.eoiAmount ? String(lead.eoiAmount) : ""
   );
   const [gateReservationAmount, setGateReservationAmount] = useState("");
-  const [gateFinalPrice, setGateFinalPrice] = useState("");
   const [gateContractDate, setGateContractDate] = useState(
     getDefaultCairoDateTimeInput(0).slice(0, 10)
   );
-  const [gateCommission, setGateCommission] = useState("");
-  const [gateAgentShare, setGateAgentShare] = useState("");
   const [lostReason, setLostReason] = useState("");
   const [reassignAgentId, setReassignAgentId] = useState(lead.assignedTo || "");
 
@@ -162,6 +159,7 @@ export default function LeadDetailClient({
     setError("");
     setTextSummary("");
     if (m === "MOVE_STAGE") {
+      setOverrideReason("");
       setTargetStage(nextStageDef?.code || "QUALIFIED");
     }
     if (m === "WHATSAPP" && whatsappTemplates[0]) {
@@ -254,9 +252,6 @@ export default function LeadDetailClient({
       eoiAmount: gateEoiAmount ? Number(gateEoiAmount) : undefined,
       reservationAmount: gateReservationAmount ? Number(gateReservationAmount) : undefined,
       contractDate: gateContractDate,
-      finalPrice: gateFinalPrice ? Number(gateFinalPrice) : undefined,
-      commissionAmount: gateCommission ? Number(gateCommission) : undefined,
-      agentSharePercent: gateAgentShare ? Number(gateAgentShare) : undefined,
       lostReason: stageToSet === "LOST" ? lostReason : undefined,
     });
     setBusy(false);
@@ -453,7 +448,7 @@ export default function LeadDetailClient({
             {/* 7 Move stage */}
             <button
               type="button"
-              onClick={() => openModal("MOVE_STAGE")}
+              disabled={stageDef.code === "COMMISSION_COLLECTED" || (!nextStageDef && !canAssign)} onClick={() => openModal("MOVE_STAGE")}
               className="btn-lux-gold px-4 py-2.5 text-xs inline-flex items-center gap-2"
             >
               <span className="w-5 h-5 rounded-full bg-[#0B1428] text-[#D4AF37] text-[10px] font-bold flex items-center justify-center">
@@ -792,7 +787,7 @@ export default function LeadDetailClient({
                     onChange={(e) => setTargetStage(e.target.value as SkyLuxStage)}
                     className="field-input !py-2.5"
                   >
-                    {SKYLUX_STAGE_DEFINITIONS.filter((s) => s.code !== "LOST").map((st) => (
+                    {SKYLUX_STAGE_DEFINITIONS.filter((s) => s.code !== "LOST" && s.code !== stageDef.code && (s.code === nextStageDef?.code || (canAssign && overrideReason.trim().length >= 5 && stageDef.code !== "CONTRACT_SIGNED" && (stageDef.order < 5 || stageDef.code === "LOST" || s.order >= 5) && s.order < 7))).map((st) => (
                       <option key={st.code} value={st.code}>
                         {st.numberLabel}. {isAr ? st.labelAr : st.labelEn}
                       </option>
@@ -802,7 +797,7 @@ export default function LeadDetailClient({
                     {isAr
                       ? `المطلوب: ${getSkyLuxStageDef(targetStage).neededToMoveOnAr}`
                       : `Stage requirement: ${getSkyLuxStageDef(targetStage).neededToMoveOnEn}`}
-                  </p>{canAssign&&<input className="field-input" value={overrideReason} onChange={e=>setOverrideReason(e.target.value)} placeholder={isAr?"سبب تجاوز المرحلة للمدير":"Manager reason for skipping stages"}/>}
+                  </p>{canAssign&&<input className="field-input" value={overrideReason} onChange={e=>{setOverrideReason(e.target.value); if(e.target.value.trim().length<5 && nextStageDef)setTargetStage(nextStageDef.code)}} placeholder={isAr?"سبب تجاوز المرحلة للمدير":"Manager reason for skipping stages"}/>}
                 </div>
 
                 {(targetStage === "CONTACTED" || targetStage === "QUALIFIED") && (
@@ -862,7 +857,6 @@ export default function LeadDetailClient({
                       onChange={(e) => {
                         const id = Number(e.target.value);
                         setSelectedUnitId(id);
-                        setGateFinalPrice(String(availableUnits.find(u => u.id === id)?.priceNum ?? ""));
                       }}
                       className="field-input !py-2"
                     >
@@ -905,44 +899,6 @@ export default function LeadDetailClient({
                         type="date"
                         value={gateContractDate}
                         onChange={(e) => setGateContractDate(e.target.value)}
-                        className="field-input !py-2"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-xs font-semibold text-muted mb-1">
-                        Final contract price (EGP)
-                      </label>
-                      <input
-                        type="number"
-                        value={gateFinalPrice}
-                        onChange={(e) => setGateFinalPrice(e.target.value)}
-                        className="field-input !py-2"
-                      />
-                    </div>
-                  </div>
-                )}
-
-                {targetStage === "COMMISSION_COLLECTED" && (
-                  <div className="space-y-3">
-                    <div>
-                      <label className="block text-xs font-semibold text-muted mb-1">
-                        Commission collected (EGP)
-                      </label>
-                      <input
-                        type="number"
-                        value={gateCommission}
-                        onChange={(e) => setGateCommission(e.target.value)}
-                        className="field-input !py-2"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-xs font-semibold text-muted mb-1">
-                        Agent share (%)
-                      </label>
-                      <input
-                        type="number"
-                        value={gateAgentShare}
-                        onChange={(e) => setGateAgentShare(e.target.value)}
                         className="field-input !py-2"
                       />
                     </div>

@@ -9,7 +9,7 @@ import {
   deleteLeadAction,
 } from "@/app/admin-actions";
 import { translateLeadStatus } from "@/lib/translate-lead";
-import { getSkyLuxStageDef, normalizeToSkyLuxStage } from "@/lib/skylux-stages";
+import { getNextSkyLuxStage, getSkyLuxStageDef, normalizeToSkyLuxStage } from "@/lib/skylux-stages";
 import { isTerminalStage } from "@/lib/stage-gates";
 import type { LeadStatus, LeadPriority } from "@/types";
 import { SKYLUX_STAGES, LEAD_PRIORITIES } from "@/types";
@@ -212,7 +212,7 @@ export default function LeadManagementBar({
     URGENT: t.admin.priorityUrgent,
   };
 
-  const statusOptions = SKYLUX_STAGES.map((s) => {
+  const statusOptions = SKYLUX_STAGES.filter(s => s === normalizedCurrentStage || s === getNextSkyLuxStage(currentStatus)?.code || (s === "LOST" && !isTerminalStage(currentStatus))).map((s) => {
     const def = getSkyLuxStageDef(s);
     return {
       value: s,

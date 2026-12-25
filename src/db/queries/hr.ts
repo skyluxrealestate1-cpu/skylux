@@ -5,7 +5,7 @@ import {
   hrLeaveRequests,
   hrPayrollRuns,
   hrPayslips,
-  financeCommissions,
+  financeCommissions, financeContracts,
 } from "@/db/schema";
 import { and, desc, eq, or, gte, lte, inArray } from "drizzle-orm";
 
@@ -315,7 +315,7 @@ export async function getHrDashboardData(
 export interface SalesAgentPersonalSummary {
   employeeCode: string | null;
   jobTitle: string | null;
-  commissionRate: string | null;
+  dealCommissions: {unit:string; rate:number; amount:number; share:number; payout:number}[];
   totalEarnedCommissions: number;
   pendingCommissions: number;
   todayStatus: "CLOCKED_IN" | "CHECKED_OUT" | "NOT_IN";
@@ -340,7 +340,7 @@ export async function getSalesAgentPersonalSummary(
       return {
         employeeCode: null,
         jobTitle: null,
-        commissionRate: null,
+        dealCommissions: [],
         totalEarnedCommissions: 0,
         pendingCommissions: 0,
         todayStatus: "NOT_IN",
@@ -349,13 +349,17 @@ export async function getSalesAgentPersonalSummary(
       };
     }
 
-    const [myComms, myTodayAtt] = await Promise.all([
+    const [myComms, myTodayAtt, signed] = await Promise.all([
       db.select().from(financeCommissions).where(eq(financeCommissions.employeeId, emp.id)),
       db
         .select()
         .from(hrAttendance)
         .where(and(eq(hrAttendance.employeeId, emp.id), eq(hrAttendance.date, todayDate)))
         .orderBy(desc(hrAttendance.id)),
+      db.select().from(financeContracts).where(and(
+        eq(financeContracts.agentUserId,userId),
+        inArray(financeContracts.dealStage,["CONTRACT_SIGNED","COMMISSION_COLLECTED"])
+      )),
     ]);
 
     const totalEarnedCommissions = myComms
@@ -373,7 +377,11 @@ export async function getSalesAgentPersonalSummary(
     return {
       employeeCode: emp.employeeCode,
       jobTitle: emp.jobTitle,
-      commissionRate: emp.commissionRate,
+      dealCommissions: signed.filter(c=>c.status!=="CANCELLED").map(c=>({
+        unit:c.unitCode, rate:Number(c.commissionRate), amount:Number(c.commissionAmount),
+        share:Number(c.agentSharePercent),
+        payout:Math.round(Number(c.commissionAmount)*Number(c.agentSharePercent)/100)
+      })),
       totalEarnedCommissions,
       pendingCommissions,
       todayStatus: active ? "CLOCKED_IN" : latest?.checkOut ? "CHECKED_OUT" : "NOT_IN",
@@ -384,7 +392,7 @@ export async function getSalesAgentPersonalSummary(
     return {
       employeeCode: null,
       jobTitle: null,
-      commissionRate: null,
+      dealCommissions: [],
       totalEarnedCommissions: 0,
       pendingCommissions: 0,
       todayStatus: "NOT_IN",

@@ -8,7 +8,7 @@ import { eq } from "drizzle-orm";
 import type { Permission, AdminRole } from "@/types";
 import { ALL_PERMISSIONS } from "@/types";
 import {
-  DEMO_ALLOWED_EMAILS,
+
   getRoleDefaultPermissions,
   normalizeSkyLuxRole,
 } from "@/lib/rbac";
@@ -37,6 +37,7 @@ export async function getAdminSession() {
         .limit(1);
 
       if (dbUser) {
+        if (!dbUser.role) return null;
         const isDeactivated = dbUser.isActive === false;
         return {
           session: { id: authUser.id, userId: dbUser.id },
@@ -45,7 +46,7 @@ export async function getAdminSession() {
             id: dbUser.id,
             name: dbUser.name,
             email: dbUser.email,
-            role: (dbUser.role || "ADMIN") as AdminRole,
+            role: dbUser.role as AdminRole,
             permissions: (dbUser.permissions || []) as Permission[],
             isActive: !isDeactivated,
           },
@@ -143,41 +144,6 @@ export async function getAdminSession() {
       }
     }
 
-    // 2. Demo Session Cookie (Fast 1-click access for client presentations)
-    try {
-      const { cookies } = await import("next/headers");
-      const cookieStore = await cookies();
-      const demoEmail = cookieStore.get("crm_demo_user_email")?.value;
-      if (demoEmail) {
-        const cleanDemoEmail = demoEmail.toLowerCase().trim();
-        if (!(DEMO_ALLOWED_EMAILS as readonly string[]).includes(cleanDemoEmail)) {
-          return null;
-        }
-        const [dbUser] = await db
-          .select()
-          .from(user)
-          .where(eq(user.email, cleanDemoEmail))
-          .limit(1);
-
-        if (dbUser && dbUser.role !== "DEV_ADMIN") {
-          const isDeactivated = dbUser.isActive === false;
-          return {
-            session: { id: `demo-session-${dbUser.id}`, userId: dbUser.id },
-            isDeactivated,
-            user: {
-              id: dbUser.id,
-              name: dbUser.name,
-              email: dbUser.email,
-              role: (dbUser.role || "SALES") as AdminRole,
-              permissions: (dbUser.permissions || []) as Permission[],
-              isActive: !isDeactivated,
-            },
-          };
-        }
-      }
-    } catch {
-      // Ignore cookie errors
-    }
     try {
       const { headers } = await import("next/headers");
       const { auth } = await import("./auth");
@@ -185,11 +151,8 @@ export async function getAdminSession() {
         headers: await headers(),
       });
       if (session?.user) {
-        const legacyUser = session.user as typeof session.user & {
-          role?: AdminRole;
-          permissions?: string[];
-          isActive?: boolean;
-        };
+        const [legacyUser] = await db.select().from(user).where(eq(user.id, session.user.id)).limit(1);
+        if (!legacyUser?.role) return null;
         const isDeactivated = legacyUser.isActive === false;
         return {
           session: session.session,
@@ -198,7 +161,7 @@ export async function getAdminSession() {
             id: legacyUser.id,
             name: legacyUser.name,
             email: legacyUser.email,
-            role: (legacyUser.role || "ADMIN") as AdminRole,
+            role: legacyUser.role as AdminRole,
             permissions: (legacyUser.permissions || []) as Permission[],
             isActive: !isDeactivated,
           },
@@ -225,6 +188,8 @@ export function hasPermission(
 ): boolean {
   const norm = normalizeSkyLuxRole(user.role);
   if (norm === "ADMIN") return true;
+  if (permission.startsWith("admins.")) return false;
+  if (permission === "analytics.view" || permission === "units.manage") return norm === "MANAGER";
   const roleDefaults = getRoleDefaultPermissions(norm);
   if (roleDefaults.includes(permission)) return true;
   if (user.permissions && user.permissions.length > 0) {

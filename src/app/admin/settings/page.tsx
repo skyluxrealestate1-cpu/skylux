@@ -1,4 +1,4 @@
-import { getScopedTeamUserIds, normalizeSkyLuxRole } from "@/lib/rbac";
+import { canAccessModule } from "@/lib/rbac";
 import React from "react";
 import { redirect } from "next/navigation";
 import { getAdminSession } from "@/lib/auth/permissions";
@@ -19,22 +19,19 @@ export default async function SettingsPage({ searchParams }: SettingsPageProps) 
   const session = await getAdminSession();
   if (!session) redirect("/admin/login");
 
-  const role = normalizeSkyLuxRole(session.user.role);
-  if (!["ADMIN", "MANAGER"].includes(role)) redirect("/admin/dashboard");
-  const restricted = role === "MANAGER";
-  const scope = await getScopedTeamUserIds(session.user);
+  if (session.isDeactivated || !canAccessModule(session.user.role,"settings")) redirect("/admin/dashboard");
   const [settings, admins, developers, campaigns, backups, resolved] = await Promise.all([
     getOrCreateSkyLuxSettings(),
     listAdmins(),
-    restricted ? [] : db.select().from(reDevelopers),
-    restricted ? [] : db.select().from(crmCampaigns),
-    restricted ? [] : getRecentBackups(50),
+    db.select().from(reDevelopers),
+    db.select().from(crmCampaigns),
+    getRecentBackups(50),
     searchParams ? searchParams : Promise.resolve({ tab: undefined }),
   ]);
 
   return (
     <SkyLuxSettingsClient
-      restricted={restricted}
+      restricted={false}
       settings={{
         roundRobinEnabled: settings.roundRobinEnabled,
         roundRobinOrder: settings.roundRobinOrder || [],
@@ -46,7 +43,7 @@ export default async function SettingsPage({ searchParams }: SettingsPageProps) 
         whatsappTemplates: settings.whatsappTemplates,
       }}
       users={admins
-        .filter((a) => a.role !== "DEV_ADMIN" && (!scope || scope.includes(a.id)))
+        .filter((a) => a.role !== "DEV_ADMIN")
         .map((a) => ({
           id: a.id,
           name: a.name,
@@ -71,7 +68,7 @@ export default async function SettingsPage({ searchParams }: SettingsPageProps) 
         dealsCount: c.dealsCount,
       }))}
       backups={backups}
-      initialTab={restricted ? undefined : resolved.tab}
+      initialTab={resolved.tab}
     />
   );
 }

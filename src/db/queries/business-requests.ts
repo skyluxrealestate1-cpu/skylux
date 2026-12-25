@@ -340,11 +340,16 @@ export async function updateBusinessRequestFollowUp(id: number, followUpAt: Date
  * Delete business request
  */
 export async function deleteBusinessRequest(id: number, actorId: string) {
-  const [deleted] = await db.update(businessRequests)
-    .set({ isArchived: true, archivedAt: new Date(), archivedBy: actorId })
-    .where(eq(businessRequests.id, id))
-    .returning();
-  return deleted || null;
+  return db.transaction(async tx => {
+    const [lead] = await tx.update(businessRequests)
+      .set({ isArchived: true, archivedAt: new Date(), archivedBy: actorId })
+      .where(and(eq(businessRequests.id,id),eq(businessRequests.isArchived,false)))
+      .returning();
+    if (!lead) throw Error("Lead unavailable or already archived");
+    await tx.insert(activityLogs).values({adminId:actorId,leadId:id,action:"lead.archived",
+      metadata:{leadId:id,requestId:lead.requestId,companyName:lead.companyName}});
+    return lead;
+  });
 }
 
 /**

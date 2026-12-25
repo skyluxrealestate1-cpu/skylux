@@ -502,9 +502,9 @@ export async function getSkyLuxDealsFull(scope: string[] | null, external: boole
 
     const unitPriceNum = Number(c.unitPrice || 0);
     const commRate = Number(c.commissionRate ?? dev?.commissionRate);
-    const totalCommission = (unitPriceNum * commRate) / 100;
+    const totalCommission = Number(c.commissionAmount ?? Math.round(unitPriceNum * commRate / 100));
     const agentSharePct = Number(c.agentSharePercent ?? settings.defaultAgentSharePercent);
-    const agentCommission = (totalCommission * agentSharePct) / 100;
+    const agentCommission = Math.round(totalCommission * agentSharePct / 100);
     const skyluxNetCommission = totalCommission - agentCommission;
 
     return {

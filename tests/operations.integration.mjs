@@ -45,7 +45,7 @@ async function verify(tx) {
     "finance_commissions",
     "finance_installments",
     "hr_attendance",
-    "re_units",
+    "lead_notes", "re_developers", "re_units",
     "hr_leave_requests",
     "hr_employees",
   ]) {
@@ -223,6 +223,7 @@ async function verify(tx) {
   assert.equal((await hr.markPayrollRunPaidAction(1)).success, true);
   assert.equal((await query("select * from finance_transactions where category='PAYROLL'")).length, 1);
   const finance = require("../src/app/admin/finance-installments/finance-actions");
+  await query("update finance_contracts set deal_stage='CONTRACT_SIGNED' where id=1");
   const payment = await finance.recordInstallmentPaymentAction(1);
   assert.equal(payment.success, true, payment.error);
   assert.equal((await finance.recordInstallmentPaymentAction(1)).success, true);
@@ -251,6 +252,38 @@ async function verify(tx) {
   assert.equal((await query("select status from re_units where id=1"))[0].status, "AVAILABLE");
   session.user = { id: "a", role: "SALES", name: "A", email: "a@example.org" };
   console.log("PASS cancellation queue and unit release");
+  session.user.role="MANAGER";
+  assert.match((await actions.updateSkyLuxSettingsAction({roundRobinEnabled:false})).error,/Forbidden/);
+  session.user.role="FINANCE";
+  const units = require("../src/app/admin/units/developer-actions");
+  assert.equal((await units.markUnitSoldAction({unitId:1})).success,false);
+  assert.match((await finance.createPropertyContractAction({dealId:1})).error,/signed deal/);
+  session.user.role="SALES";
+  await query(`insert into re_developers (name_en,name_ar,slug,commission_rate,cover_image) values ('QA','QA','qa',3,'qa');
+    update re_units set price=10000,status='AVAILABLE' where id=1;
+    update business_requests set status='QUALIFIED',assigned_to='a',is_archived=false where id=1;
+    update skylux_settings set default_agent_share_percent=40;`);
+  const move = targetStage => actions.moveLeadStageAction({leadId:1,unitId:1,targetStage,
+    eoiAmount:100,reservationAmount:500,contractDate:"2026-12-25",
+    commissionAmount:1,agentSharePercent:99,finalPrice:3});
+  assert.match((await move("RESERVED")).error,/order|Skipping/);
+  await query("update business_requests set status='SITE_VISIT_BOOKED' where id=1");
+  for(const stage of ["OFFER_EOI","RESERVED","CONTRACT_SIGNED"]){
+    const result=await move(stage);
+    assert.equal(result.success,true,stage+" "+result.error);
+  }
+  const [deal]=await query("select * from finance_contracts where lead_id=1 and status='CONTRACTED'");
+  assert.deepEqual([deal.unit_price,deal.commission_rate,deal.commission_amount,deal.agent_share_percent].map(Number),[10000,3,300,40]);
+  session.user.role="FINANCE";
+  const schedule={dealId:deal.id,unitPrice:1,commissionRate:100,unitCode:"wrong",downPayment:500,installmentYears:1,paymentPlan:"QUARTERLY"};
+  const saved=await finance.createPropertyContractAction(schedule);
+  assert.equal(saved.success,true,saved.error);
+  assert.equal((await finance.createPropertyContractAction(schedule)).success,false);
+  assert.equal(Number((await query("select sum(amount) total from finance_installments where contract_id="+deal.id))[0].total),10000);
+  await require("../src/db/queries/business-requests").deleteBusinessRequest(1,"a");
+  assert.equal((await query("select metadata->>'requestId' request from activity_logs where lead_id=1 and action='lead.archived'"))[0].request,"QA");
+  console.log("PASS role denials, skip, tampered price and commission, linked schedule, archive audit");
+  session.user.role="SALES";
   if (process.env.TEST_PRIVATE_UPLOAD !== "1") return;
   const docs = require("../src/app/api/deal-documents/route");
   const { attachDealDocumentAction: attach } = require("../src/app/admin/skylux-actions");
@@ -264,7 +297,18 @@ async function verify(tx) {
     return docs.POST(new Request("http://localhost", { method: "POST", body }));
   };
   try {
+    const before = await query("select documents from finance_contracts where id=1");
     assert.equal((await upload(1, "invalid")).status, 400);
+    const storage=supabaseAdmin.storage;
+    const originalFrom=storage.from;
+    try {
+      storage.from=()=>({upload:async()=>({error:new Error("Simulated storage failure")})});
+      assert.equal((await upload(1,"%PDF-1.4 simulated failure")).status,502);
+    } finally {storage.from=originalFrom}
+    const missing=await attach({dealId:1,name:"missing.pdf",docType:"EOI_FORM",url:"/api/deal-documents?key=1/"+randomUUID()});
+    assert.equal(missing.success,false);
+    assert.deepEqual(await query("select documents from finance_contracts where id=1"),before);
+    console.log("PASS failed upload and missing object leave no record");
     assert.equal((await upload(2, "invalid")).status, 403);
     for (let i = 0; i < 2; i++) {
       const content = "%PDF-1.4\n%QA " + randomUUID() + "\n%%EOF";

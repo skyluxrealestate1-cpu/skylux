@@ -125,7 +125,13 @@ export default function AdminDashboardClient({
             </div>
             <div className="text-sm font-bold text-ink mt-1.5 truncate">{userName}</div>
             <div className="text-[11px] font-sans text-emerald-700 dark:text-emerald-400 mt-0.5">
-              {personalSummary.employeeCode || "BROKER"} • {personalSummary.commissionRate || "2.00"}% Comm.
+              {personalSummary.employeeCode || "BROKER"}
+              {personalSummary.dealCommissions.map(c=>
+                <p key={c.unit} className="mt-2 text-muted">
+                  {c.unit} · {isArabic ? "المطور" : "Developer"} {c.rate}% ({c.amount.toLocaleString()} EGP)
+                  <br/>{isArabic ? "حصتي المتوقعة" : "My deal share"} {c.share}% ({c.payout.toLocaleString()} EGP)
+                </p>)}
+
             </div>
           </div>
 

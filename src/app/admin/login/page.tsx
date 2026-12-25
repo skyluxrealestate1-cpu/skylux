@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { createBrowserSupabaseClient } from "@/lib/supabase/client";
 import { authClient } from "@/lib/auth/auth-client";
-import { autoConfirmStaffUserAction, demoQuickLoginAction } from "@/app/admin-actions";
+import { autoConfirmStaffUserAction } from "@/app/admin-actions";
 import { useTheme } from "@/components/ThemeContext";
 import { useLanguage } from "@/components/LanguageContext";
 import {
@@ -107,8 +107,8 @@ const DEMO_ACCOUNTS: DemoAccount[] = [
     name: "Mariam",
     email: "hr@enterprise-demo.com",
     password: "Demo@2026!",
-    descEn: "Workforce attendance, leaves, payroll run preparation, approved commissions view, and staff onboarding (non-Admin).",
-    descAr: "إدارة الحضور والإجازات، تجهيز مسير الرواتب، عرض العمولات المعتمدة، وإضافة الموظفين (عدا دور Admin).",
+    descEn: "Workforce attendance, leaves, payroll preparation and approved commissions.",
+    descAr: "إدارة الحضور والإجازات، تجهيز مسير الرواتب، وعرض العمولات المعتمدة.",
     icon: Users,
   },
   {
@@ -180,7 +180,7 @@ function LoginForm() {
         }
       }
 
-      await demoQuickLoginAction(cleanEmail);
+
 
       if (!sbError && data?.user) {
         router.push(callbackUrl);
@@ -199,15 +199,6 @@ function LoginForm() {
           return;
         }
       } catch {}
-
-      const isKnownDemo = DEMO_ACCOUNTS.some(
-        (acc) => acc.email.toLowerCase() === cleanEmail && targetPass === acc.password
-      );
-      if (isKnownDemo) {
-        router.push(callbackUrl);
-        router.refresh();
-        return;
-      }
 
       setError(sbError?.message || "Invalid email or password.");
     } catch (err) {

@@ -4,7 +4,7 @@ import React from "react";
 import { getAdminSession } from "@/lib/auth/permissions";
 import { redirect, notFound } from "next/navigation";
 import { getAnalytics, reportRange } from "@/db/queries/period-report";
-import { getScopedTeamUserIds, normalizeSkyLuxRole } from "@/lib/rbac";
+import { canAccessModule, getScopedTeamUserIds, normalizeSkyLuxRole } from "@/lib/rbac";
 import AnalyticsDashboardClient from "@/components/admin/analytics/AnalyticsDashboardClient";
 
 export const dynamic = "force-dynamic";
@@ -24,7 +24,7 @@ export default async function AdminAnalyticsPage({
 
   const role = normalizeSkyLuxRole(session.user.role);
   if (role === "FINANCE") redirect("/admin/finance-installments");
-  if (!["ADMIN", "MANAGER", "SALES"].includes(role)) redirect("/admin/dashboard");
+  if (session.isDeactivated || !canAccessModule(role,"analytics")) redirect("/admin/dashboard");
   const range = reportRange(await searchParams);
   if (!range)
     return <Link href="/admin/analytics">Invalid dates. Reset period / فترة غير صالحة، إعادة تعيين</Link>;
